@@ -51,7 +51,9 @@ const builtinExtensions = {
     // Image Classification + ML Lab (Teachable Machine style)
     imageclassify: () => require('../extensions/racero_image_classify'),
     // Maze Solving MRT (tampilan kategori dulu; block menyusul)
-    mazesolvingmrt: () => require('../extensions/racero_maze_solving_mrt')
+    mazesolvingmrt: () => require('../extensions/racero_maze_solving_mrt'),
+    // QR Code Scanner (kamera di PC, tidak di-compile ke board)
+    qrcode: () => require('../extensions/racero_qr_code')
 };
 
 /**
