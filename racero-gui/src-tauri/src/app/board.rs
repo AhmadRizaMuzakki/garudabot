@@ -720,7 +720,22 @@ pub async fn board_compile_and_flash(
                     );
                     mrt_boot::emit_stage(&app, "fallback", 0, 0, "Downloading...");
                 }
-                Err(e) => return Err(e.to_string()),
+                Err(e) => {
+                    let msg = e.to_string();
+                    // Handshake / identitas gagal → jangan hard-fail; coba urclock.
+                    if msg.contains("Bootloader tidak dikenal")
+                        || msg.contains("Board menjawab")
+                        || msg.contains("tidak di-ACK")
+                    {
+                        let _ = app.emit(
+                            "compiler-log",
+                            format!("{} — mencoba urclock...\n", msg),
+                        );
+                        mrt_boot::emit_stage(&app, "fallback", 0, 0, "Downloading...");
+                    } else {
+                        return Err(msg);
+                    }
+                }
             }
         }
     }

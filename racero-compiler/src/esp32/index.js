@@ -58,6 +58,7 @@ export const methods = {
             .replace(/"\)$/, "")
             .replace(/^["']|["']$/g, "")
             .toLowerCase();
+        // Speed 1–100. Uji Live: PWM IN1 = maju → forward = +, backward = -.
         if (dirLiteral === "forward" || dirLiteral === "backward") {
             const sign = dirLiteral === "backward" ? "-" : "";
             return `weDcMotor${port}.runPercent(${sign}abs((int)(${speed})));\n`;
