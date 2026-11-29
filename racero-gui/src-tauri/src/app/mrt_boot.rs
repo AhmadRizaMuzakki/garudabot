@@ -299,10 +299,16 @@ fn flash_blocking(app: &AppHandle, port_name: &str, image: &[u8]) -> Result<MrtO
     let ident = read_reply(&mut port, 7, Duration::from_millis(600));
     let ident_text = String::from_utf8_lossy(&ident).to_string();
     if !(ident_text.starts_with("SB01MRT") || ident_text.starts_with("SRCBOOT")) {
-        return Err(MrtError::Comm(format!(
-            "Bootloader tidak dikenal (balasan: {:?}).",
-            ident_text
-        )));
+        // Balasan kosong / asing: bukan MRT bootloader (atau sudah timeout).
+        // Kembalikan NoBootloader supaya pemanggil bisa fallback ke urclock.
+        emit_stage(
+            app,
+            "fallback",
+            0,
+            0,
+            &format!("Bootloader MRT tidak dikenali (balasan: {:?})", ident_text),
+        );
+        return Ok(MrtOutcome::NoBootloader);
     }
     check_cancel(&job)?;
 

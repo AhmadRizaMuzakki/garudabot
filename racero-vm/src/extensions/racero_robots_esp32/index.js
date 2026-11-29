@@ -358,14 +358,12 @@ class RaceroRobotsEsp32 {
         };
         const pins = map[motor] || map.M1;
         const magnitude = Math.max(0, Math.min(100, speed));
-        const signed = magnitude === 0
-            ? 0
-            : (direction === 'backward' ? -magnitude : magnitude);
-
+        const forward = direction !== 'backward';
+        // +speed selalu PWM pin1: forward → IN2 dulu; backward → IN1 dulu.
         return this._invoke('pin_motor_dual', {
-            pin1: pins.in1,
-            pin2: pins.in2,
-            speed: signed
+            pin1: forward ? pins.in1 : pins.in2,
+            pin2: forward ? pins.in2 : pins.in1,
+            speed: magnitude
         });
     }
 

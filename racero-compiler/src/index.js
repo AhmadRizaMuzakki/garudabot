@@ -166,6 +166,10 @@ export class ArduinoCompiler {
 
             this.procedures.add(`\nvoid ${p}(${argsList}) {\n${bodyCode}\n}\n`);
         }
+
+        if (typeof this.generateMazeProcedures === "function") {
+            this.generateMazeProcedures();
+        }
     }
 
     generateVariables() {
@@ -211,7 +215,8 @@ export class ArduinoCompiler {
             if (
                 !fallbackId &&
                 block.opcode !== "procedures_definition" &&
-                block.opcode !== "procedures_prototype"
+                block.opcode !== "procedures_prototype" &&
+                block.opcode !== "mazesolvingmrt_definisi_fungsi"
             ) {
                 fallbackId = blockId;
             }
@@ -285,7 +290,7 @@ export class ArduinoCompiler {
 
         if (this.mazeActive) {
             if (loopCode) {
-                loopCode = "status_break_simpang = 0;\n" + loopCode + "\nGerak_Robot(0, 0);\n";
+                loopCode = loopCode + "\nGerak_Robot(0, 0);\n";
             } else if (!setupCode.includes("while (1)")) {
                 setupCode += "\nGerak_Robot(0, 0);\n";
             }

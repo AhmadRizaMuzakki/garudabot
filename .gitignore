@@ -36,6 +36,9 @@ pnpm-debug.log*
 # Build / output
 dist/
 build/
+!racero-blocks/build/gen_blocks.js
+!racero-blocks/build/test_expect.js
+!racero-blocks/build/test_input.js
 out/
 .opt-in
 *.map
