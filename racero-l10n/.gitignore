@@ -5,8 +5,10 @@
 /node_modules
 npm-*
 
-# generated locale files
-/locales
+# generated locale files (kecuali bundle pesan penting)
+/locales/*
+!/locales/blocks-msgs.js
+!/locales/editor-msgs.js
 
 # generated build files
 /dist
