@@ -70,6 +70,9 @@ import imageclassifyInsetIconURL from './imageclassify/inset.png';
 import mazesolvingmrtIconURL from './mazesolvingmrt/background.png';
 import mazesolvingmrtInsetIconURL from './mazesolvingmrt/inset.png';
 
+import qrcodeIconURL from './qrcode/background.svg';
+import qrcodeInsetIconURL from './qrcode/inset.svg';
+
 export default [
     {
         name: (
@@ -451,6 +454,20 @@ export default [
                 defaultMessage="Solve mazes with MRT robots and FBL line-follower maze blocks."
                 description="Maze Solving MRT extension description"
                 id="gui.extension.mazesolvingmrt.description"
+            />
+        ),
+        featured: true
+    },
+    {
+        name: 'QR Code Scanner',
+        extensionId: 'qrcode',
+        iconURL: qrcodeIconURL,
+        insetIconURL: qrcodeInsetIconURL,
+        description: (
+            <FormattedMessage
+                defaultMessage="Detect and identify QR Code"
+                description="QR Code Scanner extension description"
+                id="gui.extension.qrcode.description"
             />
         ),
         featured: true
