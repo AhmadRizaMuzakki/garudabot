@@ -1,137 +1,22 @@
 import { methods as pinMethods } from "../pins/index.js";
 import { MRT_X_INCLUDES, MRT_X_HEADER, MRT_X_RUNTIME } from "./MRT_X.js";
+import { FBL_COMPAT, FBL_HEADER } from "./FBL.js";
 
-const GOMAIN_ORIGINAL_CODE = `
-void bacahitam(int simpang,int speedMotorKiri, int speedMotorKanan)
-{
-    while(1)
-    {
-        if(ir(1,750,SENSE)==FALSE)
-        {
-            digitalWrite(1, HIGH);
-            digitalWrite(2, LOW);
-            digitalWrite(3, LOW);
-            digitalWrite(4, LOW);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKanan);
-        }
-        if(ir(2,750,SENSE)==FALSE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, HIGH);
-            digitalWrite(3, LOW);
-            digitalWrite(4, LOW);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,0);
-        }
-        if(ir(3,750,SENSE)==FALSE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, LOW);
-            digitalWrite(3, HIGH);
-            digitalWrite(4, LOW);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-        if(ir(4,750,SENSE)==FALSE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, LOW);
-            digitalWrite(3, LOW);
-            digitalWrite(4, HIGH);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,0);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-        if(ir(5,750,SENSE)==FALSE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, LOW);
-            digitalWrite(3, LOW);
-            digitalWrite(4, LOW);
-            digitalWrite(5, HIGH);
-
-            dc_motor(LEFT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-
-        if(simpang==24)
-        {
-
-            if(ir(2,750,SENSE)==FALSE&&ir(4,750,SENSE)==FALSE)
-            {
-                
-               break;
-            }
-        }
-        if(simpang==12)
-        {
-
-            if(ir(1,750,SENSE)==FALSE&&ir(2,750,SENSE)==FALSE)
-            {
-            	 break;
-            }
-        }
-		if(simpang==23)
-        {
-
-            if(ir(2,750,SENSE)==FALSE&&ir(3,750,SENSE)==FALSE)
-            {
-            	 break;
-            }
-        }
-		if(simpang==34)
-        {
-
-            if(ir(3,750,SENSE)==FALSE&&ir(4,750,SENSE)==FALSE)
-            {
-            	 break;
-            }
-        }
-        if(simpang==45)
-        {
-
-            if(ir(4,750,SENSE)==FALSE&&ir(5,750,SENSE)==FALSE)
-            {
-            	break;
-            }
-        }
-        if(simpang == 15)
-        {
-            if(ir(1,750,SENSE)==FALSE&&ir(5,750,SENSE)==FALSE)
-            {
-                break;
-            }
-        }
-    }
-
-    maju(10,10,100); //going forward after break for clear next decision
-}
-
+const MAZE_HELPER_CODE = `
 void kanan(int speedMotorKiri, int speedMotorKanan, int pause)
 {
-
     dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
     dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKanan);
     delay(0,0,0,pause);
 }
 void kiri(int speedMotorKiri, int speedMotorKanan, int pause)
 {
-
     dc_motor(LEFT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKiri);
     dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
     delay(0,0,0,pause);
 }
 void stop(int time)
 {
-
     dc_motor(LEFT_MOTOR_1,BACKWARD_DIRECTION,-10);
     dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,-10);
     delay(0,0,0,100);
@@ -139,109 +24,6 @@ void stop(int time)
     dc_motor(RIGHT_MOTOR_1,STOP_DIRECTION,0);
     delay(0,0,0,time);
 }
-void kotakhitam()
-{
-    while(1)
-    {
-        kiri(10,10,1);
-
-        if(ir(2,750,SENSE)==TRUE)
-        {
-            break;
-        }
-    }
-    while(1)
-    {
-        kanan(10,10,1);
-
-        if(ir(4,750,SENSE)==TRUE)
-        {
-            break;
-        }
-    }
-
-
-
-    while(1)
-    {
-
-        if(ir(2,750,SENSE)==FALSE)
-        {
-            dc_motor(LEFT_MOTOR_1,STOP_DIRECTION,0);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,5);
-        }
-        if(ir(4,750,SENSE)==TRUE&&ir(2,750,SENSE)==TRUE)
-        {
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,5);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,5);
-        }
-        if(ir(4,750,SENSE)==FALSE)
-        {
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,5);
-            dc_motor(RIGHT_MOTOR_1,STOP_DIRECTION,0);
-        }
-        if(ir(2,750,SENSE)==FALSE&&ir(4,750,SENSE)==FALSE)
-        {
-            break;
-        }
-
-    }
-    maju(10,10,50);
-
-}
-
-void kotakputih()
-{
-    while(1)
-    {
-        kiri(10,10,1);
-
-        if(ir(2,750,SENSE)==FALSE)
-        {
-            break;
-        }
-    }
-    while(1)
-    {
-        kanan(10,10,1);
-
-        if(ir(4,750,SENSE)==FALSE)
-        {
-            break;
-        }
-        maju(10,10,50);
-}
-
-
-
-    while(1)
-    {
-
-        if(ir(2,750,SENSE)==TRUE)
-        {
-            dc_motor(LEFT_MOTOR_1,STOP_DIRECTION,0);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,5);
-        }
-        if(ir(4,750,SENSE)==FALSE&&ir(2,750,SENSE)==FALSE)
-        {
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,5);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,5);
-        }
-        if(ir(4,750,SENSE)==TRUE)
-        {
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,5);
-            dc_motor(RIGHT_MOTOR_1,STOP_DIRECTION,0);
-        }
-        if(ir(2,750,SENSE)==TRUE&&ir(4,750,SENSE)==TRUE)
-        {
-            break;
-        }
-
-    }
-    maju(10,10,50);
-
-}
-
 void maju(int speedKiri, int speedKanan, int pause)
 {
     dc_motor(LEFT_MOTOR_1, STOP_DIRECTION, 0);
@@ -251,7 +33,6 @@ void maju(int speedKiri, int speedKanan, int pause)
     dc_motor(RIGHT_MOTOR_1, FORWARD_DIRECTION, speedKanan);
     delay(0, 0, 0, pause);
 }
-
 void mundur(int speedKiri, int speedKanan, int pause)
 {
     dc_motor(LEFT_MOTOR_1, STOP_DIRECTION, 0);
@@ -261,260 +42,11 @@ void mundur(int speedKiri, int speedKanan, int pause)
     dc_motor(RIGHT_MOTOR_1, BACKWARD_DIRECTION, -speedKanan);
     delay(0, 0, 0, pause);
 }
-
-void balikkananhitam(int speedKiri, int speedKanan)
-{
-    while(1)
-    {
-        kanan(speedKiri,speedKanan,1);
-
-        if(ir(3,750,SENSE)==FALSE)
-        {       
-            break;
-        }
-    }
-    
-}
-void balikkirihitam(int speedKiri, int speedKanan)
-{
-    while(1)
-    {
-        kiri(speedKiri,speedKanan,1);
-
-        if(ir(3,750,SENSE)==FALSE)
-        {
-            break;
-        }
-    }
-    
-}
-
 void beep()
 {
     stop(500);
     tone(2, 1782,500);
 }
-
-void bacaputih(int putih,int speedMotorKiri, int speedMotorKanan)
-{
-    while(1)
-    {
-        if(ir(1,750,SENSE)==TRUE)
-        {
-                        digitalWrite(1, HIGH);
-            digitalWrite(2, LOW);
-            digitalWrite(3, LOW);
-            digitalWrite(4, LOW);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKanan);
-        }
-        if(ir(2,750,SENSE)==TRUE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, HIGH);
-            digitalWrite(3, LOW);
-            digitalWrite(4, LOW);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,0);
-        }
-        if(ir(3,750,SENSE)==TRUE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, LOW);
-            digitalWrite(3, HIGH);
-            digitalWrite(4, LOW);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-        if(ir(4,750,SENSE)==TRUE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, LOW);
-            digitalWrite(3, LOW);
-            digitalWrite(4, HIGH);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,0);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-        if(ir(5,750,SENSE)==TRUE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, LOW);
-            digitalWrite(3, LOW);
-            digitalWrite(4, LOW);
-            digitalWrite(5, HIGH);
-
-            dc_motor(LEFT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-
-        if(putih==24)
-        {
-
-            if(ir(2,750,SENSE)==TRUE&&ir(4,750,SENSE)==TRUE)
-            {
-
-               break;
-            }
-        }
-        if(putih==12)
-        {
-
-            if(ir(1,750,SENSE)==TRUE&&ir(2,750,SENSE)==TRUE)
-            {
-            	 break;
-            }
-        }
-        if(putih==45)
-        {
-
-            if(ir(4,750,SENSE)==TRUE&&ir(5,750,SENSE)==TRUE)
-            {
-            	break;
-            }
-        }
-		if(putih==34)
-        {
-
-            if(ir(3,750,SENSE)==TRUE&&ir(4,750,SENSE)==TRUE)
-            {
-            	break;
-            }
-        }
-		if(putih==23)
-        {
-
-            if(ir(2,750,SENSE)==TRUE&&ir(3,750,SENSE)==TRUE)
-            {
-            	break;
-            }
-        }
-    }
-    maju(10,10,100); //going forward after break for clear next decision
-}
-void jedahitam(int speedMotorKiri, int speedMotorKanan)
-{
-    while(1)
-    {
-        if(ir(1,750,SENSE)==FALSE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKanan);
-        }
-        if(ir(2,750,SENSE)==FALSE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,0);
-        }
-        if(ir(3,750,SENSE)==TRUE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-        if(ir(4,750,SENSE)==FALSE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,0);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-        if(ir(5,750,SENSE)==FALSE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-
-        if(ir(2,750,SENSE)==FALSE&&ir(4,750,SENSE)==FALSE)
-        {
-			break;
-        }
-        
-    }
-
-    maju(10,10,100); //going forward after break for clear next decision
-}
-void jedaputih(int speedMotorKiri, int speedMotorKanan)
-{
-    while(1)
-    {
-        if(ir(1,750,SENSE)==TRUE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKanan);
-        }
-        if(ir(2,750,SENSE)==TRUE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,BACKWARD_DIRECTION,0);
-        }
-        if(ir(3,750,SENSE)==FALSE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-        if(ir(4,750,SENSE)==TRUE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,FORWARD_DIRECTION,0);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-        if(ir(5,750,SENSE)==TRUE)
-        {
-
-            dc_motor(LEFT_MOTOR_1,BACKWARD_DIRECTION,-speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1,FORWARD_DIRECTION,speedMotorKanan);
-        }
-
-        if(ir(2,750,SENSE)==TRUE&&ir(4,750,SENSE)==TRUE)
-        {
-			break;
-        }
-        
-    }
-
-    maju(10,10,100); //going forward after break for clear next decision
-}
-void balikkananputih(int speedKiri, int speedKanan)
-{
-    while(1)
-    {
-        kanan(speedKiri,speedKanan,1);
-
-        if(ir(3,750,SENSE)==TRUE)
-        {
-            break;
-        }
-    }
-    
-}
-void balikkiriputih(int speedKiri, int speedKanan)
-{
-    while(1)
-    {
-        kiri(speedKiri,speedKanan,1);
-
-        if(ir(3,750,SENSE)==TRUE)
-        {
-            break;
-        }
-    }
-   
-}
-
-//================================================================
 void ambil(int Angle, int pause) {
     run_servo(6, Angle);
     delay(0, 0, 0, pause);
@@ -524,127 +56,16 @@ void lepas(int Angle, int pause) {
     delay(0, 0, 0, pause);
 }
 void cek(int Angle, int pause) {
-
     run_servo(6, 0);
     delay(0, 0, 0, pause);
-
     run_servo(6, Angle);
     delay(0, 0, 0, pause);
-
     run_servo(6, 0);
     delay(0, 0, 0, pause);
-
     run_servo(6, -Angle);
     delay(0, 0, 0, pause);
-
     run_servo(6, 0);
     delay(0, 0, 0, pause);
-}
-
-
-//================================================================
-void mundurputih(int putih, int speedMotorKiri, int speedMotorKanan)
-{
-    while (1)
-    {
-        if (ir(1, 750, SENSE) == TRUE)
-        {
-            digitalWrite(1, HIGH);
-            digitalWrite(2, LOW);
-            digitalWrite(3, LOW);
-            digitalWrite(4, LOW);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1, FORWARD_DIRECTION, speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1, BACKWARD_DIRECTION, -speedMotorKanan);
-        }
-        if (ir(2, 750, SENSE) == TRUE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, HIGH);
-            digitalWrite(3, LOW);
-            digitalWrite(4, LOW);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1, BACKWARD_DIRECTION, 0);
-            dc_motor(RIGHT_MOTOR_1, BACKWARD_DIRECTION, -speedMotorKanan);
-        }
-        if (ir(3, 750, SENSE) == TRUE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, LOW);
-            digitalWrite(3, HIGH);
-            digitalWrite(4, LOW);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1, BACKWARD_DIRECTION, -speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1, BACKWARD_DIRECTION, -speedMotorKanan);
-        }
-        if (ir(4, 750, SENSE) == TRUE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, LOW);
-            digitalWrite(3, LOW);
-            digitalWrite(4, HIGH);
-            digitalWrite(5, LOW);
-
-            dc_motor(LEFT_MOTOR_1, BACKWARD_DIRECTION, -speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1, BACKWARD_DIRECTION, 0);
-        }
-        if (ir(5, 750, SENSE) == TRUE)
-        {
-            digitalWrite(1, LOW);
-            digitalWrite(2, LOW);
-            digitalWrite(3, LOW);
-            digitalWrite(4, LOW);
-            digitalWrite(5, HIGH);
-
-            dc_motor(LEFT_MOTOR_1, BACKWARD_DIRECTION, -speedMotorKiri);
-            dc_motor(RIGHT_MOTOR_1, FORWARD_DIRECTION, speedMotorKanan);
-        }
-
-        if (putih == 24)
-        {
-
-            if (ir(2, 750, SENSE) == TRUE && ir(4, 750, SENSE) == TRUE)
-            {
-
-                break;
-            }
-        }
-        if (putih == 12)
-        {
-
-            if (ir(1, 750, SENSE) == TRUE && ir(2, 750, SENSE) == TRUE)
-            {
-                break;
-            }
-        }
-        if (putih == 45)
-        {
-
-            if (ir(4, 750, SENSE) == TRUE && ir(5, 750, SENSE) == TRUE)
-            {
-                break;
-            }
-        }
-        if (putih == 34)
-        {
-
-            if (ir(3, 750, SENSE) == TRUE && ir(4, 750, SENSE) == TRUE)
-            {
-                break;
-            }
-        }
-        if (putih == 23)
-        {
-            if (ir(2, 750, SENSE) == TRUE && ir(3, 750, SENSE) == TRUE)
-            {
-                break;
-            }
-        }
-    }
-    mundur(8, 8, 100); //going forward after break for clear next decision
 }
 `;
 
@@ -654,7 +75,13 @@ export const methods = {
         this.includes.add(MRT_X_INCLUDES);
         this.includes.add(MRT_X_HEADER);
         this.globals.add(MRT_X_RUNTIME);
-        this.globals.add(GOMAIN_ORIGINAL_CODE);
+        this.globals.add(MAZE_HELPER_CODE);
+    },
+
+    ensureFblHeader() {
+        this.ensureMazeSolverHeader();
+        this.globals.add(FBL_COMPAT);
+        this.globals.add(FBL_HEADER);
     },
 
     num(block, name, fallback) {
@@ -740,46 +167,6 @@ export const methods = {
         return "Aksi_Finish();\n";
     },
 
-    handleMazeBacahitam(block) {
-        this.ensureMazeSolverHeader();
-        const simpang = this.menuOrInput(block, "simpang", "24");
-        const kiri = this.num(block, "speedMotorKiri", "8");
-        const kanan = this.num(block, "speedMotorKanan", "8");
-        return `bacahitam(${simpang}, ${kiri}, ${kanan});\n`;
-    },
-
-    handleMazeBacaputih(block) {
-        this.ensureMazeSolverHeader();
-        const putih = this.menuOrInput(block, "putih", "24");
-        const kiri = this.num(block, "speedMotorKiri", "8");
-        const kanan = this.num(block, "speedMotorKanan", "8");
-        return `bacaputih(${putih}, ${kiri}, ${kanan});\n`;
-    },
-
-    handleMazeJedahitam(block) {
-        this.ensureMazeSolverHeader();
-        const kiri = this.num(block, "speedMotorKiri", "8");
-        const kanan = this.num(block, "speedMotorKanan", "8");
-        return `jedahitam(${kiri}, ${kanan});\n`;
-    },
-
-    handleMazeJedaputih(block) {
-        this.ensureMazeSolverHeader();
-        const kiri = this.num(block, "speedMotorKiri", "8");
-        const kanan = this.num(block, "speedMotorKanan", "8");
-        return `jedaputih(${kiri}, ${kanan});\n`;
-    },
-
-    handleMazeKotakhitam() {
-        this.ensureMazeSolverHeader();
-        return "kotakhitam();\n";
-    },
-
-    handleMazeKotakputih() {
-        this.ensureMazeSolverHeader();
-        return "kotakputih();\n";
-    },
-
     handleMazeMaju(block) {
         this.ensureMazeSolverHeader();
         const kiri = this.num(block, "speedKiri", "8");
@@ -823,42 +210,6 @@ export const methods = {
         return "beep();\n";
     },
 
-    handleMazeBalikKananHitam(block) {
-        this.ensureMazeSolverHeader();
-        const kiri = this.num(block, "speedKiri", "8");
-        const kanan = this.num(block, "speedKanan", "-10");
-        return `balikkananhitam(${kiri}, ${kanan});\n`;
-    },
-
-    handleMazeBalikKiriHitam(block) {
-        this.ensureMazeSolverHeader();
-        const kiri = this.num(block, "speedKiri", "-10");
-        const kanan = this.num(block, "speedKanan", "8");
-        return `balikkirihitam(${kiri}, ${kanan});\n`;
-    },
-
-    handleMazeBalikKananPutih(block) {
-        this.ensureMazeSolverHeader();
-        const kiri = this.num(block, "speedKiri", "8");
-        const kanan = this.num(block, "speedKanan", "-10");
-        return `balikkananputih(${kiri}, ${kanan});\n`;
-    },
-
-    handleMazeBalikKiriPutih(block) {
-        this.ensureMazeSolverHeader();
-        const kiri = this.num(block, "speedKiri", "-10");
-        const kanan = this.num(block, "speedKanan", "8");
-        return `balikkiriputih(${kiri}, ${kanan});\n`;
-    },
-
-    handleMazeMundurputih(block) {
-        this.ensureMazeSolverHeader();
-        const putih = this.menuOrInput(block, "putih", "24");
-        const kiri = this.num(block, "speedMotorKiri", "8");
-        const kanan = this.num(block, "speedMotorKanan", "8");
-        return `mundurputih(${putih}, ${kiri}, ${kanan});\n`;
-    },
-
     handleMazeAmbil(block) {
         this.ensureMazeSolverHeader();
         const angle = this.num(block, "Angle", "90");
@@ -878,6 +229,95 @@ export const methods = {
         const angle = this.num(block, "Angle", "45");
         const pause = this.num(block, "pause", "500");
         return `cek(${angle}, ${pause});\n`;
+    },
+
+    handleFblStraight(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        const delayMs = this.num(block, "delay", "0");
+        return `FBL_straight(${speed1}, ${speed2}, ${delayMs});\n`;
+    },
+
+    handleFblSpinL(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        const delayMs = this.num(block, "delay", "0");
+        return `FBL_spinL(${speed1}, ${speed2}, ${delayMs});\n`;
+    },
+
+    handleFblSpinR(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        const delayMs = this.num(block, "delay", "0");
+        return `FBL_spinR(${speed1}, ${speed2}, ${delayMs});\n`;
+    },
+
+    handleFblTurnL(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        const delayMs = this.num(block, "delay", "0");
+        return `FBL_turnL(${speed1}, ${speed2}, ${delayMs});\n`;
+    },
+
+    handleFblTurnR(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        const delayMs = this.num(block, "delay", "0");
+        return `FBL_turnR(${speed1}, ${speed2}, ${delayMs});\n`;
+    },
+
+    handleFblBlind(block) {
+        this.ensureFblHeader();
+        const speed = this.num(block, "speed", "8");
+        return `FBL_blind(${speed});\n`;
+    },
+
+    handleFblBox(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        return `FBL_box(${speed1}, ${speed2});\n`;
+    },
+
+    handleFblFinish(block) {
+        this.ensureFblHeader();
+        const speed = this.num(block, "speed", "8");
+        return `FBL_finish(${speed});\n`;
+    },
+
+    handleFblDeadEnd(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        return `FBL_deadEnd(${speed1}, ${speed2});\n`;
+    },
+
+    handleFblMazeStep(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        const aturan = this.menuOrInput(block, "aturan", "ATURAN_KIRI");
+        return `FBL_mazeStep(${speed1}, ${speed2}, ${aturan});\n`;
+    },
+
+    handleFblMazeSolve(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        const aturan = this.menuOrInput(block, "aturan", "ATURAN_KIRI");
+        return `FBL_mazeSolve(${speed1}, ${speed2}, ${aturan});\n`;
+    },
+
+    handleFblMazeFast(block) {
+        this.ensureFblHeader();
+        const speed1 = this.num(block, "speed1", "8");
+        const speed2 = this.num(block, "speed2", "8");
+        return `FBL_mazeFast(${speed1}, ${speed2});\n`;
     }
 };
 
@@ -889,26 +329,27 @@ export const handlers = {
     mazesolvingmrt_kalibrasi_dan_cek_sensor: methods.handleMazeKalibrasi,
     mazesolvingmrt_Tunggu_Start: methods.handleMazeTungguStart,
     mazesolvingmrt_Aksi_finish: methods.handleMazeAksiFinish,
-    mazesolvingmrt_bacahitam: methods.handleMazeBacahitam,
-    mazesolvingmrt_bacaputih: methods.handleMazeBacaputih,
-    mazesolvingmrt_jedahitam: methods.handleMazeJedahitam,
-    mazesolvingmrt_jedaputih: methods.handleMazeJedaputih,
-    mazesolvingmrt_kotakhitam: methods.handleMazeKotakhitam,
-    mazesolvingmrt_kotakputih: methods.handleMazeKotakputih,
     mazesolvingmrt_maju: methods.handleMazeMaju,
     mazesolvingmrt_mundur: methods.handleMazeMundur,
     mazesolvingmrt_kiri: methods.handleMazeKiri,
     mazesolvingmrt_kanan: methods.handleMazeKanan,
     mazesolvingmrt_stop: methods.handleMazeStop,
     mazesolvingmrt_beep: methods.handleMazeBeep,
-    mazesolvingmrt_balikkananhitam: methods.handleMazeBalikKananHitam,
-    mazesolvingmrt_balikkirihitam: methods.handleMazeBalikKiriHitam,
-    mazesolvingmrt_balikkananputih: methods.handleMazeBalikKananPutih,
-    mazesolvingmrt_balikkiriputih: methods.handleMazeBalikKiriPutih,
-    mazesolvingmrt_mundurputih: methods.handleMazeMundurputih,
     mazesolvingmrt_ambil: methods.handleMazeAmbil,
     mazesolvingmrt_lepas: methods.handleMazeLepas,
-    mazesolvingmrt_cek: methods.handleMazeCek
+    mazesolvingmrt_cek: methods.handleMazeCek,
+    mazesolvingmrt_FBL_straight: methods.handleFblStraight,
+    mazesolvingmrt_FBL_spinL: methods.handleFblSpinL,
+    mazesolvingmrt_FBL_spinR: methods.handleFblSpinR,
+    mazesolvingmrt_FBL_turnL: methods.handleFblTurnL,
+    mazesolvingmrt_FBL_turnR: methods.handleFblTurnR,
+    mazesolvingmrt_FBL_blind: methods.handleFblBlind,
+    mazesolvingmrt_FBL_box: methods.handleFblBox,
+    mazesolvingmrt_FBL_finish: methods.handleFblFinish,
+    mazesolvingmrt_FBL_deadEnd: methods.handleFblDeadEnd,
+    mazesolvingmrt_FBL_mazeStep: methods.handleFblMazeStep,
+    mazesolvingmrt_FBL_mazeSolve: methods.handleFblMazeSolve,
+    mazesolvingmrt_FBL_mazeFast: methods.handleFblMazeFast
 };
 
 export const setupEntryOpcodes = ["mazesolvingmrt_uploadProgram"];

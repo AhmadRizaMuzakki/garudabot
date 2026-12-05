@@ -85,116 +85,6 @@ class RaceroMazeSolvingMrt {
                     }
                 },
                 '---',
-                'label:Garis Hitam',
-                {
-                    opcode: 'bacahitam',
-                    blockType: BlockType.COMMAND,
-                    text: 'baca hitam [simpang] [speedMotorKiri] [speedMotorKanan]',
-                    arguments: {
-                        simpang: {
-                            type: ArgumentType.STRING,
-                            menu: 'simpangMenu',
-                            defaultValue: '24'
-                        },
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                {
-                    opcode: 'jedahitam',
-                    blockType: BlockType.COMMAND,
-                    text: 'jeda hitam [speedMotorKiri] [speedMotorKanan]',
-                    arguments: {
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                {
-                    opcode: 'kotakhitam',
-                    blockType: BlockType.COMMAND,
-                    text: 'kotak hitam'
-                },
-                {
-                    opcode: 'balikkananhitam',
-                    blockType: BlockType.COMMAND,
-                    text: 'balik kanan hitam [speedKiri] [speedKanan]',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: -10}
-                    }
-                },
-                {
-                    opcode: 'balikkirihitam',
-                    blockType: BlockType.COMMAND,
-                    text: 'balik kiri hitam [speedKiri] [speedKanan]',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: -10},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                '---',
-                'label:Garis Putih',
-                {
-                    opcode: 'bacaputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'baca putih [putih] [speedMotorKiri] [speedMotorKanan]',
-                    arguments: {
-                        putih: {
-                            type: ArgumentType.STRING,
-                            menu: 'simpangMenu',
-                            defaultValue: '24'
-                        },
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                {
-                    opcode: 'mundurputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'mundur putih [putih] [speedMotorKiri] [speedMotorKanan]',
-                    arguments: {
-                        putih: {
-                            type: ArgumentType.STRING,
-                            menu: 'simpangMenu',
-                            defaultValue: '24'
-                        },
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                {
-                    opcode: 'jedaputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'jeda putih [speedMotorKiri] [speedMotorKanan]',
-                    arguments: {
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                {
-                    opcode: 'kotakputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'kotak putih'
-                },
-                {
-                    opcode: 'balikkananputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'balik kanan putih [speedKiri] [speedKanan]',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: -10}
-                    }
-                },
-                {
-                    opcode: 'balikkiriputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'balik kiri putih [speedKiri] [speedKanan]',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: -10},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                '---',
                 'label:Gerak & Suara',
                 {
                     opcode: 'maju',
@@ -250,6 +140,129 @@ class RaceroMazeSolvingMrt {
                     text: 'bunyi beep'
                 },
                 '---',
+                'label:FBL Maze Solving',
+                {
+                    opcode: 'FBL_straight',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_straight [speed1] [speed2] [delay]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        delay: {type: ArgumentType.NUMBER, defaultValue: 0}
+                    }
+                },
+                {
+                    opcode: 'FBL_spinL',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_spinL [speed1] [speed2] [delay]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        delay: {type: ArgumentType.NUMBER, defaultValue: 0}
+                    }
+                },
+                {
+                    opcode: 'FBL_spinR',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_spinR [speed1] [speed2] [delay]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        delay: {type: ArgumentType.NUMBER, defaultValue: 0}
+                    }
+                },
+                {
+                    opcode: 'FBL_turnL',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_turnL [speed1] [speed2] [delay]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        delay: {type: ArgumentType.NUMBER, defaultValue: 0}
+                    }
+                },
+                {
+                    opcode: 'FBL_turnR',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_turnR [speed1] [speed2] [delay]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        delay: {type: ArgumentType.NUMBER, defaultValue: 0}
+                    }
+                },
+                {
+                    opcode: 'FBL_blind',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_blind [speed]',
+                    arguments: {
+                        speed: {type: ArgumentType.NUMBER, defaultValue: 8}
+                    }
+                },
+                {
+                    opcode: 'FBL_box',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_box [speed1] [speed2]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8}
+                    }
+                },
+                {
+                    opcode: 'FBL_finish',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_finish [speed]',
+                    arguments: {
+                        speed: {type: ArgumentType.NUMBER, defaultValue: 8}
+                    }
+                },
+                {
+                    opcode: 'FBL_deadEnd',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_deadEnd [speed1] [speed2]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8}
+                    }
+                },
+                {
+                    opcode: 'FBL_mazeStep',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_mazeStep [speed1] [speed2] [aturan]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        aturan: {
+                            type: ArgumentType.STRING,
+                            menu: 'fblAturanMenu',
+                            defaultValue: 'ATURAN_KIRI'
+                        }
+                    }
+                },
+                {
+                    opcode: 'FBL_mazeSolve',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_mazeSolve [speed1] [speed2] [aturan]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        aturan: {
+                            type: ArgumentType.STRING,
+                            menu: 'fblAturanMenu',
+                            defaultValue: 'ATURAN_KIRI'
+                        }
+                    }
+                },
+                {
+                    opcode: 'FBL_mazeFast',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL_mazeFast [speed1] [speed2]',
+                    arguments: {
+                        speed1: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        speed2: {type: ArgumentType.NUMBER, defaultValue: 8}
+                    }
+                },
+                '---',
                 'label:Capit / Servo',
                 {
                     opcode: 'ambil',
@@ -287,15 +300,11 @@ class RaceroMazeSolvingMrt {
                 }
             ],
             menus: {
-                simpangMenu: {
+                fblAturanMenu: {
                     acceptReporters: false,
                     items: [
-                        {text: '12: kanan', value: '12'},
-                        {text: '23: kanan tajam', value: '23'},
-                        {text: '24: simpang', value: '24'},
-                        {text: '34: kiri tajam', value: '34'},
-                        {text: '45: kiri', value: '45'},
-                        {text: '15: kiri + kanan', value: '15'}
+                        {text: 'ATURAN_KIRI', value: 'ATURAN_KIRI'},
+                        {text: 'ATURAN_KANAN', value: 'ATURAN_KANAN'}
                     ]
                 }
             }
@@ -309,26 +318,27 @@ class RaceroMazeSolvingMrt {
     kalibrasi_dan_cek_sensor () {}
     Tunggu_Start () {}
     Aksi_finish () {}
-    bacahitam () {}
-    bacaputih () {}
-    jedahitam () {}
-    jedaputih () {}
-    kotakhitam () {}
-    kotakputih () {}
     maju () {}
     mundur () {}
     kiri () {}
     kanan () {}
     stop () {}
     beep () {}
-    balikkananhitam () {}
-    balikkirihitam () {}
-    balikkananputih () {}
-    balikkiriputih () {}
-    mundurputih () {}
     ambil () {}
     lepas () {}
     cek () {}
+    FBL_straight () {}
+    FBL_spinL () {}
+    FBL_spinR () {}
+    FBL_turnL () {}
+    FBL_turnR () {}
+    FBL_blind () {}
+    FBL_box () {}
+    FBL_finish () {}
+    FBL_deadEnd () {}
+    FBL_mazeStep () {}
+    FBL_mazeSolve () {}
+    FBL_mazeFast () {}
 }
 
 module.exports = RaceroMazeSolvingMrt;
