@@ -14,7 +14,6 @@ import {
 import {setConnectedStatus} from '../reducers/board';
 import {closeSerialMonitorForUpload} from './debug-panel.jsx';
 import {setSerialStatus, appendDebugLog} from '../reducers/debug-panel';
-import {isAppDebug} from '../lib/app-debug.js';
 
 /** Board keluarga MRT (MRT 3 / MRT X / Huna Robo v2) → dialog compiler Blockedit. */
 const MRT_FQBN_PREFIX = 'racero:avr:32';
@@ -274,14 +273,12 @@ class BoardUploaderOverlay extends React.Component {
 
         const { cppCode } = this.props;
         try {
-            if (isAppDebug()) {
-                await closeSerialMonitorForUpload();
-                if (this.props.onSerialClosedForUpload) {
-                    this.props.onSerialClosedForUpload();
-                }
-                if (this.props.onAppendDebugLog) {
-                    this.props.onAppendDebugLog('--- Upload dimulai ---\n');
-                }
+            await closeSerialMonitorForUpload();
+            if (this.props.onSerialClosedForUpload) {
+                this.props.onSerialClosedForUpload();
+            }
+            if (this.props.onAppendDebugLog) {
+                this.props.onAppendDebugLog('--- Upload dimulai ---\n');
             }
 
             this.unlisten = await tauri.event.listen('compiler-log', (event) => {

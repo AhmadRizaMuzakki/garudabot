@@ -70,6 +70,12 @@ class RaceroRobotsEsp32 {
                     DIRECTION: {type: ArgumentType.STRING, menu: 'motorDirectionMenu', defaultValue: 'forward'},
                     SPEED: {type: ArgumentType.SLIDER, defaultValue: 100}
                 }},
+                {opcode: 'dcMotorDelay', blockType: BlockType.COMMAND, text: 'dc motor [MOTOR] [DIRECTION] speed [SPEED] delay [DELAY] ms', arguments: {
+                    MOTOR: {type: ArgumentType.STRING, menu: 'motorMenu', defaultValue: 'M1'},
+                    DIRECTION: {type: ArgumentType.STRING, menu: 'motorDirectionMenu', defaultValue: 'forward'},
+                    SPEED: {type: ArgumentType.SLIDER, defaultValue: 100},
+                    DELAY: {type: ArgumentType.NUMBER, defaultValue: 1000}
+                }},
                 {opcode: 'dcMotor130', blockType: BlockType.COMMAND, text: '130 DC motor dir [DIRPIN] pwm [PWMPIN] speed [SPEED]', arguments: {
                     DIRPIN: {type: ArgumentType.NUMBER, menu: 'digitalOutputPinsMenu', defaultValue: 5},
                     PWMPIN: {type: ArgumentType.NUMBER, menu: 'pwmPinsMenu', defaultValue: 25},
@@ -365,6 +371,30 @@ class RaceroRobotsEsp32 {
             pin2: forward ? pins.in2 : pins.in1,
             speed: magnitude
         });
+    }
+
+    /**
+     * Sama seperti dcMotor, lalu tunggu DELAY ms, lalu stop.
+     * @param {object} args MOTOR, DIRECTION, SPEED, DELAY
+     * @returns {Promise}
+     */
+    dcMotorDelay (args) {
+        const delayMs = Math.max(0, Math.trunc(Number(args.DELAY) || 0));
+        return this.dcMotor(args).then(() => new Promise(resolve => {
+            setTimeout(() => {
+                const motor = String(args.MOTOR);
+                const map = {
+                    M1: {in1: 19, in2: 21},
+                    M2: {in1: 16, in2: 17}
+                };
+                const pins = map[motor] || map.M1;
+                this._invoke('pin_motor_dual', {
+                    pin1: pins.in1,
+                    pin2: pins.in2,
+                    speed: 0
+                }).then(resolve).catch(resolve);
+            }, delayMs);
+        }));
     }
 
     dcMotor130 (args) {

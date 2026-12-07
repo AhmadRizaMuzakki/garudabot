@@ -169,6 +169,7 @@ const mapStateToProps = state => {
             state.raceroGui.targets.stage.id === state.raceroGui.targets.editingTarget
         ),
         telemetryModalVisible: state.raceroGui.modals.telemetryModal,
+        exampleLibraryVisible: state.raceroGui.modals.exampleLibrary,
         tipsLibraryVisible: state.raceroGui.modals.tipsLibrary,
         vm: state.raceroGui.vm
     };

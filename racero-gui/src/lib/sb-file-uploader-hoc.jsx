@@ -150,7 +150,10 @@ const SBFileUploaderHOC = function (WrappedComponent) {
                     })
                     .catch(error => {
                         log.warn(error);
-                        alert(this.props.intl.formatMessage(messages.loadError)); // eslint-disable-line no-alert
+                        const detail = (error && error.message) ? String(error.message) :
+                            (typeof error === 'string' ? error : '');
+                        const base = this.props.intl.formatMessage(messages.loadError);
+                        alert(detail ? `${base}\n\n${detail}` : base); // eslint-disable-line no-alert
                     })
                     .then(() => {
                         this.props.onLoadingFinished(this.props.loadingState, loadingSuccess);

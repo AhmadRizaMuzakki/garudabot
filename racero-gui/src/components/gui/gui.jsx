@@ -25,6 +25,7 @@ import Watermark from '../../containers/watermark.jsx';
 import Backpack from '../../containers/backpack.jsx';
 import WebGlModal from '../../containers/webgl-modal.jsx';
 import TipsLibrary from '../../containers/tips-library.jsx';
+import ExampleLibrary from '../../containers/example-library.jsx';
 import Cards from '../../containers/cards.jsx';
 import Alerts from '../../containers/alerts.jsx';
 import DragLayer from '../../containers/drag-layer.jsx';
@@ -34,7 +35,7 @@ import DebugPanel from '../../containers/debug-panel.jsx';
 import MlLab from '../../containers/ml-lab.jsx';
 import {isAppDebug} from '../../lib/app-debug.js';
 
-import layout, {STAGE_SIZE_MODES} from '../../lib/layout-constants';
+import layout, {STAGE_SIZE_MODES, STAGE_VIEW_MODES} from '../../lib/layout-constants';
 import {resolveStageSize} from '../../lib/screen-utils';
 import {themeMap} from '../../lib/themes';
 
@@ -86,6 +87,7 @@ const GUIComponent = props => {
         costumeLibraryVisible,
         costumesTabVisible,
         enableCommunity,
+        exampleLibraryVisible,
         intl,
         isCreating,
         isFullScreen,
@@ -122,6 +124,7 @@ const GUIComponent = props => {
         showComingSoon,
         soundsTabVisible,
         stageSizeMode,
+        stageViewMode,
         targetIsStage,
         telemetryModalVisible,
         theme,
@@ -190,6 +193,9 @@ const GUIComponent = props => {
                 )}
                 {tipsLibraryVisible ? (
                     <TipsLibrary />
+                ) : null}
+                {exampleLibraryVisible ? (
+                    <ExampleLibrary canSave={canSave} />
                 ) : null}
                 {cardsVisible ? (
                     <Cards />
@@ -351,7 +357,13 @@ const GUIComponent = props => {
                             ) : null}
                         </Box>
 
-                        <Box className={classNames(styles.stageAndTargetWrapper, styles[stageSize])}>
+                        <Box
+                            className={classNames(
+                                styles.stageAndTargetWrapper,
+                                styles[stageSize],
+                                {[styles.codeMode]: stageViewMode === STAGE_VIEW_MODES.code}
+                            )}
+                        >
                             <StageWrapper
                                 isFullScreen={isFullScreen}
                                 isRendererSupported={isRendererSupported}
@@ -359,12 +371,14 @@ const GUIComponent = props => {
                                 stageSize={stageSize}
                                 vm={vm}
                             />
-                            <Box className={styles.targetWrapper}>
-                                <TargetPane
-                                    stageSize={stageSize}
-                                    vm={vm}
-                                />
-                            </Box>
+                            {stageViewMode === STAGE_VIEW_MODES.code ? null : (
+                                <Box className={styles.targetWrapper}>
+                                    <TargetPane
+                                        stageSize={stageSize}
+                                        vm={vm}
+                                    />
+                                </Box>
+                            )}
                         </Box>
                     </Box>
                 </Box>
@@ -403,6 +417,7 @@ GUIComponent.propTypes = {
     costumeLibraryVisible: PropTypes.bool,
     costumesTabVisible: PropTypes.bool,
     enableCommunity: PropTypes.bool,
+    exampleLibraryVisible: PropTypes.bool,
     intl: intlShape.isRequired,
     isCreating: PropTypes.bool,
     isFullScreen: PropTypes.bool,
@@ -437,6 +452,7 @@ GUIComponent.propTypes = {
     showComingSoon: PropTypes.bool,
     soundsTabVisible: PropTypes.bool,
     stageSizeMode: PropTypes.oneOf(Object.keys(STAGE_SIZE_MODES)),
+    stageViewMode: PropTypes.oneOf(Object.keys(STAGE_VIEW_MODES)),
     targetIsStage: PropTypes.bool,
     telemetryModalVisible: PropTypes.bool,
     theme: PropTypes.string,
@@ -464,13 +480,15 @@ GUIComponent.defaultProps = {
     isTotallyNormal: false,
     loading: false,
     showComingSoon: false,
-    stageSizeMode: STAGE_SIZE_MODES.large
+    stageSizeMode: STAGE_SIZE_MODES.large,
+    stageViewMode: STAGE_VIEW_MODES.animation
 };
 
 const mapStateToProps = state => ({
     // This is the button's mode, as opposed to the actual current state
     blocksId: state.raceroGui.timeTravel.year.toString(),
     stageSizeMode: state.raceroGui.stageSize.stageSize,
+    stageViewMode: state.raceroGui.stageView.stageViewMode,
     theme: state.raceroGui.theme.theme
 });
 

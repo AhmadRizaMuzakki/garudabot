@@ -836,3 +836,73 @@ pub async fn board_compile_and_flash(
     Ok("Compilation cycle complete.".to_string())
 }
 
+/// Compile sketch saja (uji kode) — tanpa upload/flash ke board.
+#[tauri::command]
+pub async fn board_compile_only(
+    app: AppHandle,
+    code: String,
+    fqbn: String,
+    ble_device_name: Option<String>,
+) -> Result<String, String> {
+    let sketch_name = "racero_project";
+    let mut sketch_dir = std::env::temp_dir();
+    sketch_dir.push(sketch_name);
+    if !sketch_dir.exists() {
+        fs::create_dir_all(&sketch_dir).map_err(|e| format!("Arduino CLI: {}", e))?;
+    }
+
+    let sketch_file_path = sketch_dir.join(format!("{}.ino", sketch_name));
+    let is_esp32 = fqbn.contains("esp32");
+    let ble_name = ble_ota::sanitize_ble_device_name(ble_device_name.as_deref());
+
+    let sketch_code = if is_esp32 {
+        ble_ota::inject_ble_ota_support(&code, Some(&ble_name))
+    } else {
+        code
+    };
+    fs::write(&sketch_file_path, sketch_code).map_err(|e| format!("Arduino CLI: {}", e))?;
+
+    let sketch_path = sketch_dir.to_str().unwrap().to_string();
+    let build_path = sketch_dir.join("build");
+    let _ = fs::create_dir_all(&build_path);
+
+    let _ = app.emit(
+        "compiler-log",
+        format!("Uji compile (tanpa upload) — FQBN: {}\n", fqbn),
+    );
+
+    let mut compile_args = vec![
+        "compile".to_string(),
+        "--fqbn".to_string(),
+        fqbn_with_safe_upload_speed(&fqbn),
+    ];
+    if is_avr32_family(&fqbn) {
+        compile_args.push("--build-property".to_string());
+        compile_args.push("compiler.cpp.extra_flags=-DTIMSK1=TIMSK -DTIFR1=TIFR".to_string());
+    }
+    arduino_cli::append_compile_speed_args(&mut compile_args, Some(&build_path));
+    if is_esp32 {
+        arduino_cli::append_libraries_quiet(&app, &mut compile_args);
+    }
+    compile_args.push(sketch_path);
+
+    let compile_phase = if is_avr32_family(&fqbn) {
+        arduino_cli::QuietPhase::AvrCompile
+    } else {
+        arduino_cli::QuietPhase::Compile
+    };
+    let compile_code = run_arduino_cli_quiet(&app, compile_args, compile_phase).await?;
+    if compile_code != 0 {
+        return Err(format!(
+            "Compile gagal (exit code {}). Perbaiki kode lalu Run lagi.",
+            compile_code
+        ));
+    }
+
+    let _ = app.emit(
+        "compiler-log",
+        "Compile OK — siap di-Upload ke board.\n",
+    );
+    Ok("Compile OK.".to_string())
+}
+

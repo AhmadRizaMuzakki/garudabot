@@ -448,53 +448,72 @@ void Bunyi_Tone(uint16_t frekuensi, uint16_t durasi_ms) {
 }
 
 void Gerak_Robot(int speed_kiri, int speed_kanan) {
-    if (speed_kiri > 20) speed_kiri = 20;
-    if (speed_kiri < -20) speed_kiri = -20;
-    if (speed_kanan > 20) speed_kanan = 20;
-    if (speed_kanan < -20) speed_kanan = -20;
+    /* Kecepatan MRT dc_motor biasanya 0..10 (gomain ~8). */
+    if (speed_kiri > 10) speed_kiri = 10;
+    if (speed_kiri < -10) speed_kiri = -10;
+    if (speed_kanan > 10) speed_kanan = 10;
+    if (speed_kanan < -10) speed_kanan = -10;
     maze_left_speed = speed_kiri;
     maze_right_speed = speed_kanan;
-    /* Sama seperti gomain: + = maju. Motor kanan di-invert karena mounting MRT3. */
-    DC_Motor(L1_Motor, speed_kiri);
-    DC_Motor(L2_Motor, speed_kiri);
-    DC_Motor(R1_Motor, -speed_kanan);
-    DC_Motor(R2_Motor, -speed_kanan);
+    /*
+     * Polaritas MRT3: perintah + (maju di block) sebelumnya keluar mundur.
+     * Invert kedua sisi (kiri negasi, kanan tidak) agar + = maju.
+     */
+    DC_Motor(L1_Motor, -speed_kiri);
+    DC_Motor(L2_Motor, -speed_kiri);
+    DC_Motor(R1_Motor, speed_kanan);
+    DC_Motor(R2_Motor, speed_kanan);
 }
 
-/* Jembatan kompatibilitas untuk fungsi di gomain.h (index.js) */
-unsigned char mrt_ir(unsigned char nomor, unsigned int threshold, unsigned char state) {
-    uint8_t ch = (nomor >= 1 && nomor <= 5) ? nomor : 1;
-    uint16_t thr = status_kalibrasi_aktif ? (uint16_t)threshold_sensor[ch - 1] : (uint16_t)threshold;
-    _Bool hitam = IR(ch, Sensed, thr);
-    if (state == SENSE) {
+/**
+ * functions_codes.h:
+ *   unsigned char ir(InputPinNumber 1..5, SignalThreshold, State SENSE/NONE);
+ * Pin logika IN1..IN5. gomain: ir(..., SENSE) == FALSE → hitam.
+ * Nama fungsi mrt_ir — macro ir(...) di bawah (hindari bentrok enum Device_Of::ir).
+ */
+unsigned char mrt_ir(unsigned char InputPinNumber, unsigned int SignalThreshold, unsigned char State) {
+    uint8_t ch = (InputPinNumber >= 1 && InputPinNumber <= 5) ? InputPinNumber : 1;
+    uint16_t thr = status_kalibrasi_aktif ? (uint16_t)threshold_sensor[ch - 1] : (uint16_t)SignalThreshold;
+    /* Garis hitam MRT3 → ADC rendah; FBL/gomain: SENSE == FALSE → hitam */
+    uint16_t mentah = Analog_Read_basis(ch);
+    _Bool hitam = (mentah < thr) ? 1 : 0;
+    if (State == SENSE) {
         return hitam ? FALSE : TRUE;
     }
     return hitam ? TRUE : FALSE;
 }
 
-void dc_motor(unsigned char motorTag, unsigned char direction, int speed) {
-    int mag = speed < 0 ? -speed : speed;
+/**
+ * functions_codes.h:
+ *   void dc_motor(MotorTag, MovingDirection, Speed);
+ */
+void dc_motor(unsigned char MotorTag, unsigned char MovingDirection, char Speed) {
+    int mag = Speed < 0 ? -Speed : Speed;
     int signedSpeed = 0;
-    if (direction == STOP_DIRECTION || mag == 0) {
+    if (MovingDirection == STOP_DIRECTION || mag == 0) {
         signedSpeed = 0;
-    } else if (direction == FORWARD_DIRECTION) {
+    } else if (MovingDirection == FORWARD_DIRECTION) {
         signedSpeed = mag;
-    } else if (direction == BACKWARD_DIRECTION) {
+    } else if (MovingDirection == BACKWARD_DIRECTION) {
         signedSpeed = -mag;
     }
-    if (motorTag == LEFT_MOTOR_1 || motorTag == LEFT_MOTOR_2) {
+    if (MotorTag == LEFT_MOTOR_1 || MotorTag == LEFT_MOTOR_2) {
         Gerak_Robot(signedSpeed, maze_right_speed);
-    } else if (motorTag == RIGHT_MOTOR_1 || motorTag == RIGHT_MOTOR_2) {
+    } else if (MotorTag == RIGHT_MOTOR_1 || MotorTag == RIGHT_MOTOR_2) {
         Gerak_Robot(maze_left_speed, signedSpeed);
     }
 }
 
-void delay(int hour, int minute, int second, int miliSeconds) {
+/**
+ * functions_codes.h:
+ *   void delay(Hour, Minute, Seconds, miliSeconds);
+ */
+void delay(unsigned char Hour, unsigned char Minute, unsigned char Seconds, unsigned int miliSeconds) {
     unsigned long total =
-        ((unsigned long)hour * (unsigned long)3600 +
-         (unsigned long)minute * (unsigned long)60 +
-         (unsigned long)second) * (unsigned long)1000 +
-        (unsigned long)(miliSeconds > 0 ? miliSeconds : 0);
+        ((unsigned long)Hour * (unsigned long)3600 +
+         (unsigned long)Minute * (unsigned long)60 +
+         (unsigned long)Seconds) * (unsigned long)1000 +
+        (unsigned long)miliSeconds;
     ::delay(total);
 }
 
@@ -515,6 +534,11 @@ void MCU_Initialization(void) {
         pinMode(mrt_in_pin(i), INPUT);
     }
     Gerak_Robot(0, 0);
+}
+
+/* Alias functions_codes.h */
+void mcu_initialization(void) {
+    MCU_Initialization();
 }
 
 void Jalankan_Kalibrasi_Dan_Cek_Sensor(void) {
@@ -585,7 +609,7 @@ void kanan(int speedMotorKiri, int speedMotorKanan, int pause);
 void kiri(int speedMotorKiri, int speedMotorKanan, int pause);
 void stop(int time);
 
-#define ir(n, t, s) mrt_ir(n, t, s)
+#define ir(n, t, s) mrt_ir((n), (t), (s))
 #define digitalWrite(p, s) Digital_Write(p, s)
 #define tone(p, f, d) mrt_tone(p, f, d)
 `;

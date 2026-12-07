@@ -186,13 +186,11 @@ class ExtensionManager {
             return Promise.resolve();
         }
 
-        return new Promise((resolve, reject) => {
-            // If we `require` this at the global level it breaks non-webpack targets, including tests
-            const worker = new Worker('./extension-worker.js');
-
-            this.pendingExtensions.push({extensionURL, resolve, reject});
-            dispatch.addWorker(worker);
-        });
+        // Custom extension workers are not packaged for Garudabot/Tauri builds
+        // (extension-worker.js is missing from dist). Reject immediately so project
+        // load can continue with a warning instead of hanging forever.
+        log.warn(`Extension "${extensionURL}" is not a built-in extension and cannot be loaded.`);
+        return Promise.reject(new Error(`Unknown extension: ${extensionURL}`));
     }
 
     /**

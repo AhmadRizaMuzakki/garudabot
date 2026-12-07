@@ -2,6 +2,7 @@ import bindAll from 'lodash.bindall';
 import debounce from 'lodash.debounce';
 import defaultsDeep from 'lodash.defaultsdeep';
 import makeToolboxXML from '../lib/make-toolbox-xml';
+import {EXAMPLE_TEMPLATE_LOAD} from '../lib/example-library';
 import PropTypes from 'prop-types';
 import React from 'react';
 import VMRaceroBlocks from '../lib/blocks';
@@ -102,6 +103,7 @@ class Blocks extends React.Component {
             'onVisualReport',
             'onWorkspaceUpdate',
             'onWorkspaceMetricsChange',
+            'onExampleTemplateLoad',
             'setBlocks',
             'setLocale',
             'getToolboxSearchPlaceholder',
@@ -335,6 +337,7 @@ class Blocks extends React.Component {
         this.props.vm.addListener('BLOCK_GLOW_OFF', this.onBlockGlowOff);
         this.props.vm.addListener('VISUAL_REPORT', this.onVisualReport);
         this.props.vm.addListener('workspaceUpdate', this.onWorkspaceUpdate);
+        this.props.vm.addListener(EXAMPLE_TEMPLATE_LOAD, this.onExampleTemplateLoad);
         this.props.vm.addListener('targetsUpdate', this.onTargetsUpdate);
         this.props.vm.addListener('MONITORS_UPDATE', this.handleMonitorsUpdate);
         this.props.vm.addListener('EXTENSION_ADDED', this.handleExtensionAdded);
@@ -349,6 +352,7 @@ class Blocks extends React.Component {
         this.props.vm.removeListener('BLOCK_GLOW_OFF', this.onBlockGlowOff);
         this.props.vm.removeListener('VISUAL_REPORT', this.onVisualReport);
         this.props.vm.removeListener('workspaceUpdate', this.onWorkspaceUpdate);
+        this.props.vm.removeListener(EXAMPLE_TEMPLATE_LOAD, this.onExampleTemplateLoad);
         this.props.vm.removeListener('targetsUpdate', this.onTargetsUpdate);
         this.props.vm.removeListener('MONITORS_UPDATE', this.handleMonitorsUpdate);
         this.props.vm.removeListener('EXTENSION_ADDED', this.handleExtensionAdded);
@@ -432,6 +436,24 @@ class Blocks extends React.Component {
             );
         } catch {
             return null;
+        }
+    }
+    onExampleTemplateLoad (data) {
+        if (!data || !data.xml || !this.workspace) return;
+        try {
+            const dom = this.RaceroBlocks.Xml.textToDom(data.xml);
+            // Keep the VM block listener attached so create/delete events sync
+            // the template blocks into the editing target automatically.
+            this.RaceroBlocks.Xml.clearWorkspaceAndLoadFromXml(dom, this.workspace);
+            this.workspace.clearUndo();
+            if (this.props.vm.runtime && this.props.vm.runtime.emitProjectChanged) {
+                this.props.vm.runtime.emitProjectChanged();
+            }
+        } catch (error) {
+            if (error.message) {
+                error.message = `Example Template Load Error: ${error.message}`;
+            }
+            log.error(error);
         }
     }
     onWorkspaceUpdate (data) {

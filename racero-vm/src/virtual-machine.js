@@ -319,15 +319,23 @@ class VirtualMachine extends EventEmitter {
             input = JSON.stringify(input);
         }
 
-        const validationPromise = new Promise((resolve, reject) => {
-            const validate = require('scratch-parser');
-            // The second argument of false below indicates to the validator that the
-            // input should be parsed/validated as an entire project (and not a single sprite)
-            validate(input, false, (error, res) => {
-                if (error) return reject(error);
-                resolve(res);
-            });
-        })
+        const {sanitizeProjectInput} = require('./serialization/sanitize-sb3');
+
+        // Some projects have null/invalid variable values that scratch-parser rejects.
+        // Sanitize first so files like quiz_MTK.sb3 can still load.
+        return sanitizeProjectInput(input)
+            .then(sanitizedInput => {
+                input = sanitizedInput;
+                return new Promise((resolve, reject) => {
+                    const validate = require('scratch-parser');
+                    // The second argument of false below indicates to the validator that the
+                    // input should be parsed/validated as an entire project (and not a single sprite)
+                    validate(input, false, (error, res) => {
+                        if (error) return reject(error);
+                        resolve(res);
+                    });
+                });
+            })
             .catch(error => {
                 const {SB1File, ValidationError} = require('scratch-sb1-converter');
 
@@ -349,9 +357,7 @@ class VirtualMachine extends EventEmitter {
                 // Throw original error since the input does not appear to be
                 // an SB1File.
                 return Promise.reject(error);
-            });
-
-        return validationPromise
+            })
             .then(validatedInput => this.deserializeProject(validatedInput[0], validatedInput[1]))
             .then(() => this.runtime.handleProjectLoaded())
             .catch(error => {

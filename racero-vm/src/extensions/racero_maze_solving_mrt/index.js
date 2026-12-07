@@ -3,7 +3,8 @@ const ArgumentType = require('../../extension-support/argument-type');
 const BlockType = require('../../extension-support/block-type');
 
 /**
- * Maze Solving MRT — blok dikelompokkan dan dirapikan agar mudah dipahami.
+ * Maze Solving MRT — full FBL.h, pola seperti software MRT3:
+ * hat "Generate Program" + rantai FBL di bawahnya (jalan di setup).
  */
 const menuIconURI = 'data:image/svg+xml,' + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40">' +
@@ -14,6 +15,12 @@ const menuIconURI = 'data:image/svg+xml,' + encodeURIComponent(
     '<circle cx="28" cy="28" r="2.2" fill="#2ECC71"/>' +
     '</svg>'
 );
+
+const speed3 = {
+    S1: {type: ArgumentType.NUMBER, defaultValue: 5},
+    S2: {type: ArgumentType.NUMBER, defaultValue: 8},
+    MS: {type: ArgumentType.NUMBER, defaultValue: 50}
+};
 
 class RaceroMazeSolvingMrt {
     constructor (runtime) {
@@ -33,302 +40,153 @@ class RaceroMazeSolvingMrt {
             color2: '#C0392B',
             color3: '#922B21',
             blocks: [
-                'label:Persiapan',
                 {
-                    opcode: 'uploadProgram',
+                    opcode: 'generateProgram',
                     blockType: BlockType.HAT,
-                    text: formatMessage({
-                        id: 'mazesolvingmrt.uploadProgram',
-                        default: 'Generate Program',
-                        description: 'Hat block marking the maze program stack to compile and upload'
-                    }),
+                    text: 'Generate Program',
                     isEdgeActivated: false
                 },
-                {
-                    opcode: 'MCU_Initialization',
-                    blockType: BlockType.COMMAND,
-                    text: 'inisialisasi MCU'
-                },
-                {
-                    opcode: 'kalibrasi_dan_cek_sensor',
-                    blockType: BlockType.COMMAND,
-                    text: 'kalibrasi & cek sensor'
-                },
-                {
-                    opcode: 'Tunggu_Start',
-                    blockType: BlockType.COMMAND,
-                    text: 'tunggu start'
-                },
                 '---',
-                'label:Fungsi Misi',
+                'label:FBL',
                 {
-                    opcode: 'definisi_fungsi',
-                    blockType: BlockType.HAT,
-                    text: 'void [nama] ()',
-                    isEdgeActivated: false,
+                    opcode: 'fblSensor',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL sensor'
+                },
+                {
+                    opcode: 'fblStart',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL start'
+                },
+                {
+                    opcode: 'fblStraight',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL straight [S1] [S2] ms [MS]',
+                    arguments: Object.assign({}, speed3)
+                },
+                {
+                    opcode: 'fblSpinL',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL spinL [S1] [S2] ms [MS]',
+                    arguments: Object.assign({}, speed3)
+                },
+                {
+                    opcode: 'fblSpinR',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL spinR [S1] [S2] ms [MS]',
+                    arguments: Object.assign({}, speed3)
+                },
+                {
+                    opcode: 'fblTurnL',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL turnL [S1] [S2] ms [MS]',
+                    arguments: Object.assign({}, speed3)
+                },
+                {
+                    opcode: 'fblTurnR',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL turnR [S1] [S2] ms [MS]',
+                    arguments: Object.assign({}, speed3)
+                },
+                {
+                    opcode: 'fblBlind',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL blind [SPEED]',
                     arguments: {
-                        nama: {
+                        SPEED: {type: ArgumentType.NUMBER, defaultValue: 5}
+                    }
+                },
+                {
+                    opcode: 'fblBox',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL box [S1] [S2]',
+                    arguments: {
+                        S1: {type: ArgumentType.NUMBER, defaultValue: 5},
+                        S2: {type: ArgumentType.NUMBER, defaultValue: 8}
+                    }
+                },
+                {
+                    opcode: 'fblFinish',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL finish [SPEED]',
+                    arguments: {
+                        SPEED: {type: ArgumentType.NUMBER, defaultValue: 5}
+                    }
+                },
+                {
+                    opcode: 'fblDeadEnd',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL deadEnd [S1] [S2]',
+                    arguments: {
+                        S1: {type: ArgumentType.NUMBER, defaultValue: 5},
+                        S2: {type: ArgumentType.NUMBER, defaultValue: 8}
+                    }
+                },
+                {
+                    opcode: 'fblMazeStep',
+                    blockType: BlockType.COMMAND,
+                    text: 'FBL mazeStep [S1] [S2] [RULE]',
+                    arguments: {
+                        S1: {type: ArgumentType.NUMBER, defaultValue: 5},
+                        S2: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        RULE: {
                             type: ArgumentType.STRING,
-                            defaultValue: 'misi_1'
+                            menu: 'fblRuleMenu',
+                            defaultValue: '0'
                         }
                     }
                 },
                 {
-                    opcode: 'panggil_fungsi',
+                    opcode: 'fblMazeSolve',
                     blockType: BlockType.COMMAND,
-                    text: 'jalankan [nama] ()',
+                    text: 'FBL mazeSolve [S1] [S2] [RULE]',
                     arguments: {
-                        nama: {
+                        S1: {type: ArgumentType.NUMBER, defaultValue: 5},
+                        S2: {type: ArgumentType.NUMBER, defaultValue: 8},
+                        RULE: {
                             type: ArgumentType.STRING,
-                            defaultValue: 'misi_1'
+                            menu: 'fblRuleMenu',
+                            defaultValue: '0'
                         }
                     }
                 },
-                '---',
-                'label:Garis Hitam',
                 {
-                    opcode: 'bacahitam',
+                    opcode: 'fblMazeFast',
                     blockType: BlockType.COMMAND,
-                    text: 'baca hitam [simpang] [speedMotorKiri] [speedMotorKanan]',
+                    text: 'FBL mazeFast [S1] [S2]',
                     arguments: {
-                        simpang: {
-                            type: ArgumentType.STRING,
-                            menu: 'simpangMenu',
-                            defaultValue: '24'
-                        },
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
+                        S1: {type: ArgumentType.NUMBER, defaultValue: 5},
+                        S2: {type: ArgumentType.NUMBER, defaultValue: 8}
                     }
-                },
-                {
-                    opcode: 'jedahitam',
-                    blockType: BlockType.COMMAND,
-                    text: 'jeda hitam [speedMotorKiri] [speedMotorKanan]',
-                    arguments: {
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                {
-                    opcode: 'kotakhitam',
-                    blockType: BlockType.COMMAND,
-                    text: 'kotak hitam'
-                },
-                {
-                    opcode: 'balikkananhitam',
-                    blockType: BlockType.COMMAND,
-                    text: 'balik kanan hitam [speedKiri] [speedKanan]',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: -10}
-                    }
-                },
-                {
-                    opcode: 'balikkirihitam',
-                    blockType: BlockType.COMMAND,
-                    text: 'balik kiri hitam [speedKiri] [speedKanan]',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: -10},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                '---',
-                'label:Garis Putih',
-                {
-                    opcode: 'bacaputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'baca putih [putih] [speedMotorKiri] [speedMotorKanan]',
-                    arguments: {
-                        putih: {
-                            type: ArgumentType.STRING,
-                            menu: 'simpangMenu',
-                            defaultValue: '24'
-                        },
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                {
-                    opcode: 'mundurputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'mundur putih [putih] [speedMotorKiri] [speedMotorKanan]',
-                    arguments: {
-                        putih: {
-                            type: ArgumentType.STRING,
-                            menu: 'simpangMenu',
-                            defaultValue: '24'
-                        },
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                {
-                    opcode: 'jedaputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'jeda putih [speedMotorKiri] [speedMotorKanan]',
-                    arguments: {
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                {
-                    opcode: 'kotakputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'kotak putih'
-                },
-                {
-                    opcode: 'balikkananputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'balik kanan putih [speedKiri] [speedKanan]',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: -10}
-                    }
-                },
-                {
-                    opcode: 'balikkiriputih',
-                    blockType: BlockType.COMMAND,
-                    text: 'balik kiri putih [speedKiri] [speedKanan]',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: -10},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: 8}
-                    }
-                },
-                '---',
-                'label:Gerak & Suara',
-                {
-                    opcode: 'maju',
-                    blockType: BlockType.COMMAND,
-                    text: 'maju [speedKiri] [speedKanan] [pause] ms',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        pause: {type: ArgumentType.NUMBER, defaultValue: 250}
-                    }
-                },
-                {
-                    opcode: 'mundur',
-                    blockType: BlockType.COMMAND,
-                    text: 'mundur [speedKiri] [speedKanan] [pause] ms',
-                    arguments: {
-                        speedKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedKanan: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        pause: {type: ArgumentType.NUMBER, defaultValue: 250}
-                    }
-                },
-                {
-                    opcode: 'kanan',
-                    blockType: BlockType.COMMAND,
-                    text: 'belok kanan [speedMotorKiri] [speedMotorKanan] [pause] ms',
-                    arguments: {
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 5},
-                        pause: {type: ArgumentType.NUMBER, defaultValue: 250}
-                    }
-                },
-                {
-                    opcode: 'kiri',
-                    blockType: BlockType.COMMAND,
-                    text: 'belok kiri [speedMotorKiri] [speedMotorKanan] [pause] ms',
-                    arguments: {
-                        speedMotorKiri: {type: ArgumentType.NUMBER, defaultValue: 5},
-                        speedMotorKanan: {type: ArgumentType.NUMBER, defaultValue: 8},
-                        pause: {type: ArgumentType.NUMBER, defaultValue: 250}
-                    }
-                },
-                {
-                    opcode: 'stop',
-                    blockType: BlockType.COMMAND,
-                    text: 'stop [time] ms',
-                    arguments: {
-                        time: {type: ArgumentType.NUMBER, defaultValue: 100}
-                    }
-                },
-                {
-                    opcode: 'beep',
-                    blockType: BlockType.COMMAND,
-                    text: 'bunyi beep'
-                },
-                '---',
-                'label:Capit / Servo',
-                {
-                    opcode: 'ambil',
-                    blockType: BlockType.COMMAND,
-                    text: 'ambil [Angle]° [pause] ms',
-                    arguments: {
-                        Angle: {type: ArgumentType.NUMBER, defaultValue: 90},
-                        pause: {type: ArgumentType.NUMBER, defaultValue: 500}
-                    }
-                },
-                {
-                    opcode: 'lepas',
-                    blockType: BlockType.COMMAND,
-                    text: 'lepas [Angle]° [pause] ms',
-                    arguments: {
-                        Angle: {type: ArgumentType.NUMBER, defaultValue: 0},
-                        pause: {type: ArgumentType.NUMBER, defaultValue: 500}
-                    }
-                },
-                {
-                    opcode: 'cek',
-                    blockType: BlockType.COMMAND,
-                    text: 'cek servo [Angle]° [pause] ms',
-                    arguments: {
-                        Angle: {type: ArgumentType.NUMBER, defaultValue: 45},
-                        pause: {type: ArgumentType.NUMBER, defaultValue: 500}
-                    }
-                },
-                '---',
-                'label:Selesai',
-                {
-                    opcode: 'Aksi_finish',
-                    blockType: BlockType.COMMAND,
-                    text: 'aksi finish'
                 }
             ],
             menus: {
-                simpangMenu: {
-                    acceptReporters: false,
+                fblRuleMenu: {
+                    acceptReporters: true,
                     items: [
-                        {text: '12: kanan', value: '12'},
-                        {text: '23: kanan tajam', value: '23'},
-                        {text: '24: simpang', value: '24'},
-                        {text: '34: kiri tajam', value: '34'},
-                        {text: '45: kiri', value: '45'},
-                        {text: '15: kiri + kanan', value: '15'}
+                        {text: 'aturan kiri', value: '0'},
+                        {text: 'aturan kanan', value: '1'}
                     ]
                 }
             }
         };
     }
 
-    uploadProgram () {}
-    definisi_fungsi () {}
-    panggil_fungsi () {}
-    MCU_Initialization () {}
-    kalibrasi_dan_cek_sensor () {}
-    Tunggu_Start () {}
-    Aksi_finish () {}
-    bacahitam () {}
-    bacaputih () {}
-    jedahitam () {}
-    jedaputih () {}
-    kotakhitam () {}
-    kotakputih () {}
-    maju () {}
-    mundur () {}
-    kiri () {}
-    kanan () {}
-    stop () {}
-    beep () {}
-    balikkananhitam () {}
-    balikkirihitam () {}
-    balikkananputih () {}
-    balikkiriputih () {}
-    mundurputih () {}
-    ambil () {}
-    lepas () {}
-    cek () {}
+    generateProgram () {}
+    fblSensor () {}
+    fblStart () {}
+    fblStraight () {}
+    fblSpinL () {}
+    fblSpinR () {}
+    fblTurnL () {}
+    fblTurnR () {}
+    fblBlind () {}
+    fblBox () {}
+    fblFinish () {}
+    fblDeadEnd () {}
+    fblMazeStep () {}
+    fblMazeSolve () {}
+    fblMazeFast () {}
 }
 
 module.exports = RaceroMazeSolvingMrt;

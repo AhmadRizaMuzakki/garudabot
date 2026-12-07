@@ -12,6 +12,7 @@ const MODAL_SOUND_RECORDER = 'soundRecorder';
 const MODAL_CONNECTION = 'connectionModal';
 const MODAL_TIPS_LIBRARY = 'tipsLibrary';
 const MODAL_ML_LAB = 'mlLab';
+const MODAL_EXAMPLE_LIBRARY = 'exampleLibrary';
 
 const initialState = {
     [MODAL_BACKDROP_LIBRARY]: false,
@@ -24,7 +25,8 @@ const initialState = {
     [MODAL_SOUND_RECORDER]: false,
     [MODAL_CONNECTION]: false,
     [MODAL_TIPS_LIBRARY]: false,
-    [MODAL_ML_LAB]: false
+    [MODAL_ML_LAB]: false,
+    [MODAL_EXAMPLE_LIBRARY]: false
 };
 
 const reducer = function (state, action) {
@@ -120,6 +122,12 @@ const openMlLab = function () {
 const closeMlLab = function () {
     return closeModal(MODAL_ML_LAB);
 };
+const openExampleLibrary = function () {
+    return openModal(MODAL_EXAMPLE_LIBRARY);
+};
+const closeExampleLibrary = function () {
+    return closeModal(MODAL_EXAMPLE_LIBRARY);
+};
 export {
     reducer as default,
     initialState as modalsInitialState,
@@ -134,6 +142,7 @@ export {
     openTipsLibrary,
     openConnectionModal,
     openMlLab,
+    openExampleLibrary,
     closeBackdropLibrary,
     closeCostumeLibrary,
     closeExtensionLibrary,
@@ -144,5 +153,6 @@ export {
     closeTelemetryModal,
     closeTipsLibrary,
     closeConnectionModal,
-    closeMlLab
+    closeMlLab,
+    closeExampleLibrary
 };

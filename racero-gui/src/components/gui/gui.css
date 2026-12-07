@@ -214,6 +214,15 @@
 
     /* this will only ever be as wide as the stage */
     flex-basis: 0;
+    min-height: 0;
+}
+
+/* Code mode: stage wrapper becomes a full-height layer (no sprite pane below). */
+.stage-and-target-wrapper.code-mode {
+    align-self: stretch;
+    height: 100%;
+    min-height: 0;
+    padding-bottom: $space;
 }
 
 .target-wrapper {

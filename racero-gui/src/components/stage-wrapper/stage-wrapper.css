@@ -6,9 +6,32 @@
     box-sizing: border-box;
 }
 
+.stage-menu-wrapper {
+    flex-shrink: 0;
+}
+
+.stage-wrapper.code-mode {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+}
+
 .stage-canvas-wrapper {
     /* Hides negative space between edge of rounded corners + container, when selected */
     user-select: none;
+}
+
+.stage-canvas-wrapper.code-canvas {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.hidden-pane {
+    display: none;
 }
 
 .stage-wrapper.full-screen {

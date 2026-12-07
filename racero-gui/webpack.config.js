@@ -216,6 +216,13 @@ module.exports = [
             new CopyWebpackPlugin({
                 patterns: [
                     {
+                        from: 'src/examples',
+                        to: 'static/examples',
+                        globOptions: {
+                            ignore: ['**/extensions/**']
+                        }
+                    },
+                    {
                         from: 'extensions/**',
                         to: 'static',
                         context: 'src/examples'

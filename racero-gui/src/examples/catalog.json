@@ -1,0 +1,5 @@
+{
+  "help": "Template XML: simpan file .xml di examples/templates lalu daftar di sini (field xml), atau pakai tombol upload xml di aplikasi. Saat dipilih, blok langsung muncul di workspace. Project .sb3 tetap bisa memakai field project.",
+  "categories": [],
+  "examples": []
+}
