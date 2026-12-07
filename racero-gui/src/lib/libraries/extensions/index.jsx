@@ -451,7 +451,7 @@ export default [
         insetIconURL: mazesolvingmrtInsetIconURL,
         description: (
             <FormattedMessage
-                defaultMessage="Solve mazes with MRT robots and FBL line-follower maze blocks."
+                defaultMessage="Build maze logic yourself with motor and IR blocks."
                 description="Maze Solving MRT extension description"
                 id="gui.extension.mazesolvingmrt.description"
             />

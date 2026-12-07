@@ -36,7 +36,8 @@
     display: flex;
 }
 
-.stage-size-toggle-group {
+.stage-size-toggle-group,
+.stage-view-toggle-group {
     display: flex;
 }
 
@@ -46,12 +47,58 @@
     border-radius: $form-radius;
 }
 
-[dir="ltr"] .stage-size-toggle-group {
+[dir="ltr"] .stage-size-toggle-group,
+[dir="ltr"] .stage-view-toggle-group {
     margin-right: .2rem;
 }
 
-[dir="rtl"] .stage-size-toggle-group {
+[dir="rtl"] .stage-size-toggle-group,
+[dir="rtl"] .stage-view-toggle-group {
     margin-left: .2rem;
+}
+
+.view-mode-button {
+    margin: 0;
+    border: 1px solid $ui-black-transparent;
+    background: $ui-white;
+    color: $text-primary;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1;
+    height: calc(2rem + 2px);
+    padding: 0 0.65rem;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.view-mode-button:first-child {
+    border-radius: $form-radius 0 0 $form-radius;
+    border-right: none;
+}
+
+.view-mode-button:last-child {
+    border-radius: 0 $form-radius $form-radius 0;
+}
+
+[dir="rtl"] .view-mode-button:first-child {
+    border-radius: 0 $form-radius $form-radius 0;
+    border-right: 1px solid $ui-black-transparent;
+    border-left: none;
+}
+
+[dir="rtl"] .view-mode-button:last-child {
+    border-radius: $form-radius 0 0 $form-radius;
+}
+
+.view-mode-button-selected {
+    background-color: $looks-light-transparent;
+    color: $looks-secondary;
+}
+
+.view-mode-button:active {
+    background-color: $looks-transparent;
 }
 
 .stage-button {

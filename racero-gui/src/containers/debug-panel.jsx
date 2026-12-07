@@ -15,9 +15,8 @@ import {
     setSerialStatus
 } from '../reducers/debug-panel';
 
-/** Tutup Serial Monitor sebelum upload (dipakai overlay). */
+/** Tutup Serial Monitor sebelum upload (dipakai overlay / Code mode Run). */
 export const closeSerialMonitorForUpload = async () => {
-    if (!isAppDebug()) return;
     const tauri = typeof window !== 'undefined' ? window.__TAURI__ : null;
     if (!tauri || !tauri.core) return;
     try {

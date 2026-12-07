@@ -1,6 +1,7 @@
 import {defineMessages, injectIntl, intlShape} from 'react-intl';
 import PropTypes from 'prop-types';
 import React from 'react';
+import classNames from 'classnames';
 import {connect} from 'react-redux';
 import VM from 'racero-vm';
 
@@ -9,7 +10,7 @@ import Button from '../button/button.jsx';
 import ToggleButtons from '../toggle-buttons/toggle-buttons.jsx';
 import Controls from '../../containers/controls.jsx';
 import {getStageDimensions} from '../../lib/screen-utils';
-import {STAGE_SIZE_MODES} from '../../lib/layout-constants';
+import {STAGE_SIZE_MODES, STAGE_VIEW_MODES} from '../../lib/layout-constants';
 
 import fullScreenIcon from './icon--fullscreen.svg';
 import largeStageIcon from './icon--large-stage.svg';
@@ -44,6 +45,16 @@ const messages = defineMessages({
         defaultMessage: 'Full Screen Control',
         description: 'Button to enter/exit full screen mode',
         id: 'gui.stageHeader.fullscreenControl'
+    },
+    animationMode: {
+        defaultMessage: 'Animation',
+        description: 'Show sprite stage animation view',
+        id: 'gui.stageHeader.animationMode'
+    },
+    codeMode: {
+        defaultMessage: 'Code',
+        description: 'Show generated code view of blocks',
+        id: 'gui.stageHeader.codeMode'
     }
 });
 
@@ -56,8 +67,11 @@ const StageHeaderComponent = function (props) {
         onSetStageSmall,
         onSetStageFull,
         onSetStageUnFull,
+        onSetStageViewAnimation,
+        onSetStageViewCode,
         showBranding,
         stageSizeMode,
+        stageViewMode,
         vm
     } = props;
 
@@ -111,26 +125,54 @@ const StageHeaderComponent = function (props) {
             isPlayerOnly ? (
                 []
             ) : (
-                <div className={styles.stageSizeToggleGroup}>
-                    <ToggleButtons
-                        buttons={[
-                            {
-                                handleClick: onSetStageSmall,
-                                icon: smallStageIcon,
-                                iconClassName: styles.stageButtonIcon,
-                                isSelected: stageSizeMode === STAGE_SIZE_MODES.small,
-                                title: props.intl.formatMessage(messages.smallStageSizeMessage)
-                            },
-                            {
-                                handleClick: onSetStageLarge,
-                                icon: largeStageIcon,
-                                iconClassName: styles.stageButtonIcon,
-                                isSelected: stageSizeMode === STAGE_SIZE_MODES.large,
-                                title: props.intl.formatMessage(messages.largeStageSizeMessage)
-                            }
-                        ]}
-                    />
-                </div>
+                <React.Fragment>
+                    <div className={styles.stageViewToggleGroup}>
+                        <button
+                            type="button"
+                            className={classNames(
+                                styles.viewModeButton,
+                                {[styles.viewModeButtonSelected]:
+                                    stageViewMode === STAGE_VIEW_MODES.animation}
+                            )}
+                            onClick={onSetStageViewAnimation}
+                            title={props.intl.formatMessage(messages.animationMode)}
+                        >
+                            {props.intl.formatMessage(messages.animationMode)}
+                        </button>
+                        <button
+                            type="button"
+                            className={classNames(
+                                styles.viewModeButton,
+                                {[styles.viewModeButtonSelected]:
+                                    stageViewMode === STAGE_VIEW_MODES.code}
+                            )}
+                            onClick={onSetStageViewCode}
+                            title={props.intl.formatMessage(messages.codeMode)}
+                        >
+                            {props.intl.formatMessage(messages.codeMode)}
+                        </button>
+                    </div>
+                    <div className={styles.stageSizeToggleGroup}>
+                        <ToggleButtons
+                            buttons={[
+                                {
+                                    handleClick: onSetStageSmall,
+                                    icon: smallStageIcon,
+                                    iconClassName: styles.stageButtonIcon,
+                                    isSelected: stageSizeMode === STAGE_SIZE_MODES.small,
+                                    title: props.intl.formatMessage(messages.smallStageSizeMessage)
+                                },
+                                {
+                                    handleClick: onSetStageLarge,
+                                    icon: largeStageIcon,
+                                    iconClassName: styles.stageButtonIcon,
+                                    isSelected: stageSizeMode === STAGE_SIZE_MODES.large,
+                                    title: props.intl.formatMessage(messages.largeStageSizeMessage)
+                                }
+                            ]}
+                        />
+                    </div>
+                </React.Fragment>
             );
         header = (
             <Box className={styles.stageHeaderWrapper}>
@@ -163,7 +205,8 @@ const StageHeaderComponent = function (props) {
 
 const mapStateToProps = state => ({
     // This is the button's mode, as opposed to the actual current state
-    stageSizeMode: state.raceroGui.stageSize.stageSize
+    stageSizeMode: state.raceroGui.stageSize.stageSize,
+    stageViewMode: state.raceroGui.stageView.stageViewMode
 });
 
 StageHeaderComponent.propTypes = {
@@ -175,13 +218,17 @@ StageHeaderComponent.propTypes = {
     onSetStageLarge: PropTypes.func.isRequired,
     onSetStageSmall: PropTypes.func.isRequired,
     onSetStageUnFull: PropTypes.func.isRequired,
+    onSetStageViewAnimation: PropTypes.func.isRequired,
+    onSetStageViewCode: PropTypes.func.isRequired,
     showBranding: PropTypes.bool.isRequired,
     stageSizeMode: PropTypes.oneOf(Object.keys(STAGE_SIZE_MODES)),
+    stageViewMode: PropTypes.oneOf(Object.keys(STAGE_VIEW_MODES)),
     vm: PropTypes.instanceOf(VM).isRequired
 };
 
 StageHeaderComponent.defaultProps = {
-    stageSizeMode: STAGE_SIZE_MODES.large
+    stageSizeMode: STAGE_SIZE_MODES.large,
+    stageViewMode: STAGE_VIEW_MODES.animation
 };
 
 export default injectIntl(connect(

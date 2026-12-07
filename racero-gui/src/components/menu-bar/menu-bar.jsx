@@ -29,7 +29,7 @@ import Board from '../../containers/board.jsx';
 import MenuBarHOC from '../../containers/menu-bar-hoc.jsx';
 import SettingsMenu from './settings-menu.jsx';
 
-import {openTipsLibrary} from '../../reducers/modals';
+import {openExampleLibrary, openTipsLibrary} from '../../reducers/modals';
 import {setPlayer} from '../../reducers/mode';
 import {
     autoUpdateProject,
@@ -40,6 +40,7 @@ import {
     saveProjectAsCopy,
     setProjectPath
 } from '../../reducers/project-state';
+import {setProjectTitle} from '../../reducers/project-title';
 import {
     openAboutMenu,
     closeAboutMenu,
@@ -179,6 +180,7 @@ class MenuBar extends React.Component {
             'handleClickNew',
             'handleClickSave',
             'handleClickSaveAsCopy',
+            'handleClickExample',
             'handleClickSeeCommunity',
             'handleClickShare',
             'handleUploadClick',
@@ -201,37 +203,60 @@ class MenuBar extends React.Component {
         document.removeEventListener('keydown', this.handleKeyPress);
     }
     handleClickOpen () {
-        try {
-            const readyToReplaceProject = this.props.confirmReadyToReplaceProject(
-                this.props.intl.formatMessage(sharedMessages.replaceProjectWarning)
-            ).then(async (result) => {
-                if (result) {
-                    if (!this.props.projectPath) {
-                        await this.handleClickSaveAsCopy();
-                    }
-                    this.props.onStartSelectingProjectFile();
-                }
-            });
-        } catch (err) {
+        const readyToReplaceProject = this.props.confirmReadyToReplaceProject(
+            this.props.intl.formatMessage(sharedMessages.replaceProjectWarning)
+        );
+        if (!readyToReplaceProject) return;
+
+        const tauri = window.__TAURI__;
+        if (!tauri) {
             this.props.onStartSelectingProjectFile();
+            return;
         }
+
+        // Native Tauri open is more reliable than <input type="file"> in the webview.
+        (async () => {
+            try {
+                const selected = await tauri.core.invoke('plugin:dialog|open', {
+                    options: {
+                        multiple: false,
+                        filters: [{
+                            name: 'Garudabot Project',
+                            extensions: ['sb3', 'sb2', 'sb']
+                        }]
+                    }
+                });
+                const filePath = Array.isArray(selected) ? selected[0] : selected;
+                if (!filePath) return;
+
+                const data = await tauri.core.invoke('file_read', {path: filePath});
+                const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data);
+                await this.props.vm.loadProject(bytes);
+                this.props.onSetProjectPath(filePath);
+                const baseName = String(filePath).split(/[/\\]/).pop() || '';
+                const title = baseName.replace(/\.sb[23]?$/i, '');
+                if (title && this.props.onSetProjectTitle) {
+                    this.props.onSetProjectTitle(title);
+                }
+                this.props.onRequestCloseFile();
+            } catch (err) {
+                // eslint-disable-next-line no-console
+                console.warn(err);
+                const detail = (err && err.message) ? String(err.message) :
+                    (typeof err === 'string' ? err : JSON.stringify(err));
+                alert( // eslint-disable-line no-alert
+                    detail ?
+                        `The project file that was selected failed to load.\n\n${detail}` :
+                        'The project file that was selected failed to load.'
+                );
+            }
+        })();
     }
     handleClickNew () {
-        try {
-            const readyToReplaceProject = this.props.confirmReadyToReplaceProject(
-                this.props.intl.formatMessage(sharedMessages.replaceProjectWarning)
-            ).then(result => {
-                if (result) {
-                    if (!this.props.projectPath) {
-                        this.handleClickSaveAsCopy().then(() => {
-                            this.props.onClickNew(this.props.canSave && this.props.canCreateNew);
-                        });
-                    }
-                    this.props.onSetProjectPath(null);
-                    this.props.onRequestCloseFile();
-                }
-            });
-        } catch (err) {
+        const readyToReplaceProject = this.props.confirmReadyToReplaceProject(
+            this.props.intl.formatMessage(sharedMessages.replaceProjectWarning)
+        );
+        if (readyToReplaceProject) {
             this.props.onClickNew(this.props.canSave && this.props.canCreateNew);
             this.props.onSetProjectPath(null);
             this.props.onRequestCloseFile();
@@ -257,13 +282,16 @@ class MenuBar extends React.Component {
             this.handleClickSaveAsCopy();
         }
     }
+    handleClickExample () {
+        this.props.onRequestCloseFile();
+        this.props.onOpenExampleLibrary();
+    }
     handleClickSaveAsCopy () {
         const {vm} = this.props;
 
         const tauri = window.__TAURI__;
-        if (!tauri) return;
+        if (!tauri) return Promise.resolve(false);
 
-        this.props.onClickSaveAsCopy();
         return new Promise(async (resolve, reject) => {
             try {
                 const filePath = await tauri.core.invoke('plugin:dialog|save', {
@@ -275,8 +303,11 @@ class MenuBar extends React.Component {
                     }
                 });
 
-                if (!filePath) resolve(false);
+                if (!filePath) {
+                    return resolve(false);
+                }
 
+                this.props.onClickSaveAsCopy();
                 const blob = await vm.saveProjectSb3();
                 const buffer = await blob.arrayBuffer();
                 const data = new Uint8Array(buffer);
@@ -463,6 +494,13 @@ class MenuBar extends React.Component {
                 id="gui.menuBar.saveAs"
             />
         );
+        const exampleMessage = (
+            <FormattedMessage
+                defaultMessage="Example"
+                description="Menu bar item for opening example projects"
+                id="gui.menuBar.example"
+            />
+        );
         const newProjectMessage = (
             <FormattedMessage
                 defaultMessage="New Project"
@@ -541,6 +579,11 @@ class MenuBar extends React.Component {
                                         </MenuItem>
                                         <MenuItem onClick={this.handleClickSaveAsCopy}>
                                             {saveAsMessage}
+                                        </MenuItem>
+                                    </MenuSection>
+                                    <MenuSection>
+                                        <MenuItem onClick={this.handleClickExample}>
+                                            {exampleMessage}
                                         </MenuItem>
                                     </MenuSection>
                                     <MenuSection>
@@ -792,6 +835,7 @@ MenuBar.propTypes = {
     onLogOut: PropTypes.func,
     onOpenDebugPanel: PropTypes.func,
     onOpenRegistration: PropTypes.func,
+    onOpenExampleLibrary: PropTypes.func,
     onOpenTipLibrary: PropTypes.func,
     onProjectTelemetryEvent: PropTypes.func,
     onRequestCloseAbout: PropTypes.func,
@@ -805,8 +849,11 @@ MenuBar.propTypes = {
     onRequestOpenAbout: PropTypes.func,
     onSeeCommunity: PropTypes.func,
     onShare: PropTypes.func,
+    onSetProjectPath: PropTypes.func,
+    onSetProjectTitle: PropTypes.func,
     onStartSelectingProjectFile: PropTypes.func,
     onToggleLoginOpen: PropTypes.func,
+    projectPath: PropTypes.string,
     projectTitle: PropTypes.string,
     renderLogin: PropTypes.func,
     selectedBoardName: PropTypes.string,
@@ -854,6 +901,7 @@ const mapStateToProps = (state, ownProps) => {
 
 const mapDispatchToProps = dispatch => ({
     autoUpdateProject: () => dispatch(autoUpdateProject()),
+    onOpenExampleLibrary: () => dispatch(openExampleLibrary()),
     onOpenTipLibrary: () => dispatch(openTipsLibrary()),
     onClickAccount: () => dispatch(openAccountMenu()),
     onRequestCloseAccount: () => dispatch(closeAccountMenu()),
@@ -879,7 +927,8 @@ const mapDispatchToProps = dispatch => ({
     onClickSave: () => dispatch(manualUpdateProject()),
     onClickSaveAsCopy: () => dispatch(saveProjectAsCopy()),
     onSeeCommunity: () => dispatch(setPlayer(true)),
-    onSetProjectPath: (path) => dispatch(setProjectPath(path))
+    onSetProjectPath: path => dispatch(setProjectPath(path)),
+    onSetProjectTitle: title => dispatch(setProjectTitle(title))
 });
 
 export default compose(

@@ -1,0 +1,340 @@
+@import "../../css/units.css";
+@import "../../css/colors.css";
+
+.code-view {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    border-radius: $space;
+    border: $stage-standard-border-width solid $ui-black-transparent;
+    background: #ffffff;
+    overflow: hidden;
+    position: relative;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+    padding: 0.35rem 0.45rem;
+    background: #f5f6f8;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.lang-button {
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: 0.35rem;
+    background: transparent;
+    color: rgba(87, 94, 117, 0.85);
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1;
+    padding: 0.4rem 0.65rem;
+    cursor: pointer;
+    user-select: none;
+}
+
+.lang-button:hover {
+    color: #4c97ff;
+    background: rgba(76, 151, 255, 0.1);
+}
+
+.lang-button-active {
+    color: #fff;
+    background: #4c97ff;
+    border-color: #4c97ff;
+}
+
+.dirty-badge {
+    margin-left: 0.15rem;
+    padding: 0.2rem 0.4rem;
+    border-radius: 0.3rem;
+    background: rgba(255, 152, 0, 0.15);
+    color: #e68a00;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+}
+
+.spacer {
+    flex: 1;
+}
+
+.copy-button {
+    margin: 0;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 0.35rem;
+    background: #ffffff;
+    color: #575e75;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.35rem 0.55rem;
+    cursor: pointer;
+}
+
+.copy-button:hover {
+    background: #eef2f7;
+    color: #333;
+}
+
+.copy-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.run-button {
+    margin: 0;
+    border: 1px solid #3d9a48;
+    border-radius: 0.35rem;
+    background: #4caf50;
+    color: #ffffff;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.35rem 0.7rem;
+    cursor: pointer;
+}
+
+.run-button:hover {
+    background: #43a047;
+    color: #fff;
+}
+
+.run-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.stop-button {
+    margin: 0;
+    border: 1px solid #c62828;
+    border-radius: 0.35rem;
+    background: #e53935;
+    color: #ffffff;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.35rem 0.7rem;
+    cursor: pointer;
+}
+
+.stop-button:hover {
+    background: #d32f2f;
+}
+
+.upload-button {
+    margin: 0;
+    border: 1px solid #3d7acc;
+    border-radius: 0.35rem;
+    background: #4c97ff;
+    color: #ffffff;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.35rem 0.7rem;
+    cursor: pointer;
+}
+
+.upload-button:hover {
+    background: #3d86e8;
+    color: #fff;
+}
+
+.upload-button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.code-editor {
+    flex: 1 1 auto;
+    min-height: 80px;
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0.75rem 0.85rem;
+    border: none;
+    outline: none;
+    resize: none;
+    background: #ffffff;
+    color: #222222;
+    caret-color: #4c97ff;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.72rem;
+    line-height: 1.45;
+    white-space: pre;
+    tab-size: 4;
+    overflow: auto;
+    scrollbar-gutter: stable;
+}
+
+.code-editor::placeholder {
+    color: rgba(87, 94, 117, 0.45);
+}
+
+.code-editor::-webkit-scrollbar,
+.console-body::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+.code-editor::-webkit-scrollbar-track,
+.console-body::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.04);
+}
+
+.code-editor::-webkit-scrollbar-thumb,
+.console-body::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.22);
+    border-radius: 6px;
+}
+
+.code-editor::-webkit-scrollbar-thumb:hover,
+.console-body::-webkit-scrollbar-thumb:hover {
+    background: rgba(0, 0, 0, 0.35);
+}
+
+.console {
+    flex: 0 0 38%;
+    min-height: 120px;
+    max-height: 45%;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid rgba(0, 0, 0, 0.1);
+    background: #fafbfc;
+    overflow: hidden;
+}
+
+.console-header {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 0;
+    padding: 0.25rem 0.4rem;
+    background: #f0f2f5;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.console-tab {
+    margin: 0;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: rgba(87, 94, 117, 0.75);
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.35rem 0.55rem;
+    cursor: pointer;
+}
+
+.console-tab:hover {
+    color: #333;
+}
+
+.console-tab-active {
+    color: #4c97ff;
+    border-bottom-color: #4c97ff;
+}
+
+.console-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 0.45rem 0.55rem;
+    background: #ffffff;
+}
+
+.console-pre {
+    margin: 0;
+    color: #444;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.68rem;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.serial-pane {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.serial-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 0.3rem 0.4rem;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+    background: #fafbfc;
+}
+
+.serial-input {
+    flex: 1 1 80px;
+    min-width: 60px;
+    box-sizing: border-box;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 0.3rem;
+    background: #ffffff;
+    color: #222;
+    font-size: 0.68rem;
+    padding: 0.3rem 0.4rem;
+}
+
+.serial-select {
+    max-width: 88px;
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    border-radius: 0.3rem;
+    background: #ffffff;
+    color: #222;
+    font-size: 0.65rem;
+    padding: 0.25rem 0.2rem;
+}
+
+.serial-connect {
+    margin: 0;
+    border: 1px solid #4c97ff;
+    border-radius: 0.3rem;
+    background: #4c97ff;
+    color: #ffffff;
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 0.3rem 0.45rem;
+    cursor: pointer;
+}
+
+.serial-connect:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.serial-disconnect {
+    margin: 0;
+    border: 1px solid #e57373;
+    border-radius: 0.3rem;
+    background: #ffebee;
+    color: #c62828;
+    font-size: 0.65rem;
+    font-weight: 700;
+    padding: 0.3rem 0.45rem;
+    cursor: pointer;
+}
+
+.serial-status {
+    flex-shrink: 0;
+    padding: 0.15rem 0.55rem;
+    color: rgba(87, 94, 117, 0.75);
+    font-size: 0.62rem;
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+}

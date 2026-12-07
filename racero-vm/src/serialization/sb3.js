@@ -418,7 +418,9 @@ const serializeVariables = function (variables) {
         }
 
         // otherwise should be a scalar type
-        obj.variables[varId] = [v.name, v.value];
+        // scratch-parser rejects null/undefined values — coerce before save
+        const scalarValue = (v.value === null || typeof v.value === 'undefined') ? '' : v.value;
+        obj.variables[varId] = [v.name, scalarValue];
         // only scalar vars have the potential to be cloud vars
         if (v.isCloud) obj.variables[varId].push(true);
     }

@@ -17,6 +17,24 @@ const STAGE_SIZE_MODES = keyMirror({
 });
 
 /**
+ * Stage pane view: animation (sprite stage) vs generated code.
+ * @enum {string}
+ */
+const STAGE_VIEW_MODES = keyMirror({
+    animation: null,
+    code: null
+});
+
+/**
+ * Languages available in stage code view.
+ * @enum {string}
+ */
+const CODE_LANGUAGES = keyMirror({
+    cpp: null,
+    python: null
+});
+
+/**
  * Names for each stage render size
  * @enum {string}
  */
@@ -54,7 +72,9 @@ export default {
 
 export {
     BLOCKS_DEFAULT_SCALE,
+    CODE_LANGUAGES,
     STAGE_DISPLAY_SCALES,
     STAGE_DISPLAY_SIZES,
-    STAGE_SIZE_MODES
+    STAGE_SIZE_MODES,
+    STAGE_VIEW_MODES
 };

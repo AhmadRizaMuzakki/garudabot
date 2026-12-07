@@ -5,6 +5,7 @@ import { methods as displayMethods, handlers as displayHandlers } from "./displa
 import { methods as mrtMethods, handlers as mrtHandlers } from "./mrt-pins/index.js";
 import { methods as mazeMethods, handlers as mazeHandlers, setupEntryOpcodes as mazeSetupHats } from "./maze-solving/index.js";
 import { methods as esp32Methods, handlers as esp32Handlers, setupEntryOpcodes as esp32SetupHats } from "./esp32/index.js";
+import { convertArduinoToPython } from "./python.js";
 
 const handlerGroups = [
     coreHandlers,
@@ -32,8 +33,10 @@ function bindHandlerGroups(compiler) {
 }
 
 export class ArduinoCompiler {
-    constructor(vm) {
+    constructor(vm, options = {}) {
         this.vm = vm;
+        // When true, emit only block-derived statements (for Code mode preview).
+        this.previewMode = Boolean(options.preview);
 
         this.blocks = null;
         this.includes = new Set();
@@ -209,6 +212,10 @@ export class ArduinoCompiler {
             if (!block) continue;
 
             if (setupEntryOpcodes.has(block.opcode)) {
+                // setup/loop C-shape: compile hat. Generate Program: compile stack di bawahnya.
+                if (block.opcode === "mazesolvingmrt_main") {
+                    return blockId;
+                }
                 return block.next || null;
             }
 
@@ -226,10 +233,33 @@ export class ArduinoCompiler {
     }
 
     renderSketch(setupCode, loopCode) {
-        const includesStr = Array.from(this.includes).join("\n").trim();
-        const globalsStr = Array.from(this.globals).join("\n").trim();
         const proceduresStr = Array.from(this.procedures).join("\n").trim();
-        const setupsStr = Array.from(this.setups).join("\n").trim();
+
+        let includesStr = "";
+        let globalsStr = "";
+        let setupsStr = Array.from(this.setups).join("\n").trim();
+
+        if (this.previewMode) {
+            // Block preview: user variables + procedures + setup/loop from blocks only.
+            includesStr = "";
+            globalsStr = Array.from(this.globals)
+                .filter((g) => {
+                    const t = String(g).trim();
+                    return (
+                        /^auto\s+/.test(t) ||
+                        /^(int|float|bool|long|double|String)\s+\w+/.test(t)
+                    );
+                })
+                .join("\n")
+                .trim();
+            setupsStr = Array.from(this.setups)
+                .filter((s) => !/mcu_initialization\s*\(|mrt_init\s*\(/.test(s))
+                .join("\n")
+                .trim();
+        } else {
+            includesStr = Array.from(this.includes).join("\n").trim();
+            globalsStr = Array.from(this.globals).join("\n").trim();
+        }
 
         const code = `
         ${includesStr}
@@ -288,7 +318,8 @@ export class ArduinoCompiler {
             loopCode = this.traverseBlock(this.loopSubstack, false);
         }
 
-        if (this.mazeActive) {
+        // Full upload sketch appends stop-motors for maze; preview shows block order only.
+        if (this.mazeActive && !this.previewMode) {
             if (loopCode) {
                 loopCode = loopCode + "\nGerak_Robot(0, 0);\n";
             } else if (!setupCode.includes("while (1)")) {
@@ -314,3 +345,19 @@ export function generateCode(vm) {
     const compiler = new ArduinoCompiler(vm);
     return compiler.generate();
 }
+
+/** Block-order preview for Code mode (no MRT/FBL library bodies). */
+export function generatePreviewCode(vm) {
+    const compiler = new ArduinoCompiler(vm, { preview: true });
+    return compiler.generate();
+}
+
+export function generatePythonCode(vm) {
+    return convertArduinoToPython(generateCode(vm));
+}
+
+export function generatePreviewPythonCode(vm) {
+    return convertArduinoToPython(generatePreviewCode(vm));
+}
+
+export { convertArduinoToPython };

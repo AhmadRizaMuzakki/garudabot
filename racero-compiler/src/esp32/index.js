@@ -66,6 +66,14 @@ export const methods = {
         return `weDcMotor${port}.runPercent((String(${directionRaw}).equals("backward") ? -1 : 1) * abs((int)(${speed})));\n`;
     },
 
+    handleRobotEsp32DcMotorDelay(block) {
+        const runCode = this.handleRobotEsp32DcMotor(block);
+        const delayMs = this.getInput(block, "DELAY");
+        const motor = this.getMenuValue(block, "MOTOR", "M1");
+        const port = String(motor).trim() === "M2" ? "M2" : "M1";
+        return `${runCode}delay(${delayMs});\nweDcMotor${port}.runPercent(0);\n`;
+    },
+
     handleRobotEsp32DcMotor130(block) {
         const dirPin = this.getInput(block, "DIRPIN");
         const pwmPin = this.getInput(block, "PWMPIN");
@@ -205,6 +213,7 @@ export const handlers = {
     robotesp32_toStringValue: methods.handleRobotEsp32ToStringValue,
     robotesp32_setVarType: methods.handleRobotEsp32Noop,
     robotesp32_dcMotor: methods.handleRobotEsp32DcMotor,
+    robotesp32_dcMotorDelay: methods.handleRobotEsp32DcMotorDelay,
     robotesp32_dcMotor130: methods.handleRobotEsp32DcMotor130,
     robotesp32_servoPinAngle: methods.handleRobotEsp32ServoPinAngle,
     robotesp32_onboardRgbColor: methods.handleRobotEsp32OnboardRgbColor,

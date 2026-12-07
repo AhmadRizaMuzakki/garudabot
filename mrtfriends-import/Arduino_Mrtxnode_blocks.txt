@@ -1,0 +1,72 @@
+# Arduino Mrtxnode (arduinomrtxnode) — MRTFriends block catalog
+
+Source: extracted from MRTFriends app.asar getInfo()
+
+1. [command] Set_led — Set LED port[PIN1] status[MODE]
+2. [command] Set_pump — Set Pump port[PIN1] status[MODE]
+3. [command] Set_Buzzer — Set Buzzer port[PIN1] time ms[MODE]
+4. [command] Set_servo — Set Servo port[PIN1] angle [NUM]
+5. [command] Set_LedBreath — Set Breathing lamp port[PIN1]times[NUM]
+6. [command] Set_LedBreathPortLight2 — Set LED port[PIN1]brightness is[NUM]
+7. [command] Set_mp3 — Set MP3 port[PIN1] play[NUM]music
+8. [command] Set_motor — Set port[PIN1] direction[MODE] speed[SPEED]
+9. [command] SET_LED_juzhen — Set Matrix lamp sensor port[MODE]paly[FLAG]
+10. [command] Set_LED_juzhenone — Set Matrix lamp sensor port[MODE]to display single character[DATA]
+11. [command] Set_BuzzerTone — Set Buzzer port[PIN1] tone[MODE] rhythm[BEAT]
+12. [command] Set_RGB — Set RGB port[PIN1] R[NUM1]G[NUM2]B[NUM3]to[MODE]
+13. [command] Set_OLED — Set OLED port[MODE][NUM1]column[NUM2]Line display[FLAG] [DATA]
+14. [command] Set_OLED_clear — Set OLED clear screen
+15. [command] Set_blood_update — Set and update heart rate and blood oxygen data
+16. [reporter] get_HeartRate — Get Heart rate sensor port[MODE]
+17. [reporter] get_BloodOxygen — Get Blood oxygen sensor port[MODE]
+18. [reporter] Rain_sensor — Get Water level sensor port[MODE]
+19. [reporter] pressuree_sensor — Get Pressure sensor port[MODE]
+20. [reporter] gas_sensor — Get Gas sensor port[MODE]
+21. [reporter] ir_anagle_sensor — Get Ir sensor port[MODE]
+22. [reporter] cds_anagle_sensor — Get Cds sensor port[MODE]
+23. [reporter] Volume_sensor — Get Volume sensor port[MODE]
+24. [reporter] CodeSwitch_sensor — Get Codeswitch sensor port[MODE]
+25. [reporter] Ultrasonic_sensor — Get Ultrasonic port[USPORT]
+26. [reporter] laser_sensor — Get Laser sensor port[MODE]
+27. [reporter] SoilHumidity_sensor — Get Soil Humidity port[MODE]
+28. [reporter] SoilTemperature_sensor — Get Soil Temperature port[MODE]
+29. [reporter] press_sensor — Get Air pressure sensor port[MODE]
+30. [reporter] GYRO_sensor — Get Gyro sensor port[USPORT] [MODE]
+31. [reporter] Keypad_sensor — Get Number keyboard sensor port[MODE]
+32. [reporter] Read_keynum — Number keyboard[MODE]
+33. [reporter] gesture_sensor — Get Gesture sensor port[MODE]
+34. [reporter] Read_gesturenum — Gesture number[MODE]
+35. [boolean] Remote_sensor — IR Remote control port[PIN]execute[MODE]
+36. [boolean] Touch_sensor — Get Touch port[MODE]
+37. [boolean] Touchpp_sensor — Get Touchpp_sensor port[MODE]
+38. [boolean] Magnetic_sensor — Get Magnetic port[MODE]
+39. [boolean] flame_sensor — Get Flame port[MODE]
+40. [boolean] tile_sensor — Get Tile port[MODE]
+41. [boolean] IR_sensor — Get IR port[MODE] median[NUMBER]
+42. [boolean] CDS_sensor — Get Cds port[MODE] median[NUMBER]
+43. [boolean] MIC_sensor — Get Mic port[MODE] median[NUMBER]
+44. [boolean] color_sensor — Get Color port[MODE]recognize[STATE]
+45. [boolean] body_sensor — Get Body_sensor port[MODE]recognize[BODYSTATE]
+46. [boolean] touch_bord — Get Bordtouh port[BODYSTATE]
+47. [command] Set_line_number — Set Patrol board threshold
+48. [command] set_line_mode — Line Patrol mode status[MODE]
+49. [command] set_line_DCmotor — motor left [NUMBER1] right[NUMBER2]
+50. [command] set_line_DCmotor_time — motor left [NUMBER1] right[NUMBER2] ms[NUMBER3]
+51. [command] set_line_flag — turn left[NUMBER1]right[NUMBER2]flag[MODE]time[NUMBER3]ms[NUMBER4]
+52. [command] set_line_flag2 — turn left[NUMBER1]right[NUMBER2]flag[MODE1][MODE2]ms[NUMBER4]
+53. [boolean] get_line_state — Patrol line from left to right[MODE1][MODE2][MODE3][MODE4][MODE5]
+54. [command] set_line_dcspeed — Recognition WBW...WWB speeds
+55. [command] set_hum_motor — LSM Motor move mode port[MODE1][MODE2]position[NUMBER1]speed[NUMBER2]
+56. [command] set_hum_motordiection — LSM Motor gear mode port[MODE1][MODE2]direction[MODE3]speed[NUMBER1]
+57. [command] set_hum_motorled — LSM Motor light mode port[MODE1][MODE2]R[NUMBER1]G[NUMBER2]B[NUMBER3]
+58. [command] set_hum_motoridnum — LSM Motor ID set mode port[MODE1][MODE2]
+59. [command] set_hum_stop — LSM Motor stop ID mode[MODE2]
+60. [reporter] Read_digital — Read [MODE] port
+61. [boolean] Read_digital_bool — Read [MODE] digital number
+62. [reporter] Read_anagle — Read [MODE] anagle number
+63. [command] Set_digital — Set Number [PIN1]  port OUT [MODE]
+64. [command] serialInit — Init [SELECT] Baud rate is [BAUDRATE]
+65. [command] serialOutput1 — Set [SELECT] [MODE] [FLAG] [DATA]
+66. [command] delay — Delay [VALUE] [TIME]
+
+Total blocks (excluding hat): 66

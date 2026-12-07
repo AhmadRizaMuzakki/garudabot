@@ -2,8 +2,9 @@ import PropTypes from 'prop-types';
 import React from 'react';
 import bindAll from 'lodash.bindall';
 import VM from 'racero-vm';
-import {STAGE_SIZE_MODES} from '../lib/layout-constants';
+import {STAGE_SIZE_MODES, STAGE_VIEW_MODES} from '../lib/layout-constants';
 import {setStageSize} from '../reducers/stage-size';
+import {setStageViewMode} from '../reducers/stage-view';
 import {setFullScreen} from '../reducers/mode';
 
 import {connect} from 'react-redux';
@@ -48,11 +49,13 @@ StageHeader.propTypes = {
     onSetStageUnFull: PropTypes.func.isRequired,
     showBranding: PropTypes.bool,
     stageSizeMode: PropTypes.oneOf(Object.keys(STAGE_SIZE_MODES)),
+    stageViewMode: PropTypes.oneOf(Object.keys(STAGE_VIEW_MODES)),
     vm: PropTypes.instanceOf(VM).isRequired
 };
 
 const mapStateToProps = state => ({
     stageSizeMode: state.raceroGui.stageSize.stageSize,
+    stageViewMode: state.raceroGui.stageView.stageViewMode,
     showBranding: state.raceroGui.mode.showBranding,
     isFullScreen: state.raceroGui.mode.isFullScreen,
     isPlayerOnly: state.raceroGui.mode.isPlayerOnly
@@ -62,7 +65,9 @@ const mapDispatchToProps = dispatch => ({
     onSetStageLarge: () => dispatch(setStageSize(STAGE_SIZE_MODES.large)),
     onSetStageSmall: () => dispatch(setStageSize(STAGE_SIZE_MODES.small)),
     onSetStageFull: () => dispatch(setFullScreen(true)),
-    onSetStageUnFull: () => dispatch(setFullScreen(false))
+    onSetStageUnFull: () => dispatch(setFullScreen(false)),
+    onSetStageViewAnimation: () => dispatch(setStageViewMode(STAGE_VIEW_MODES.animation)),
+    onSetStageViewCode: () => dispatch(setStageViewMode(STAGE_VIEW_MODES.code))
 });
 
 export default connect(
