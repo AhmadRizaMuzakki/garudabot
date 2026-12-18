@@ -73,6 +73,9 @@ import mazesolvingmrtInsetIconURL from './mazesolvingmrt/inset.png';
 import qrcodeIconURL from './qrcode/background.svg';
 import qrcodeInsetIconURL from './qrcode/inset.svg';
 
+import ottoIconURL from './otto/background.svg';
+import ottoInsetIconURL from './otto/inset.svg';
+
 export default [
     {
         name: (
@@ -468,6 +471,20 @@ export default [
                 defaultMessage="Detect and identify QR Code"
                 description="QR Code Scanner extension description"
                 id="gui.extension.qrcode.description"
+            />
+        ),
+        featured: true
+    },
+    {
+        name: 'Otto',
+        extensionId: 'otto',
+        iconURL: ottoIconURL,
+        insetIconURL: ottoInsetIconURL,
+        description: (
+            <FormattedMessage
+                defaultMessage="Biped robot: walk, dance, mouth and sounds. Upload only."
+                description="Otto extension description"
+                id="gui.extension.otto.description"
             />
         ),
         featured: true

@@ -578,6 +578,10 @@ pub async fn board_compile_and_flash(
         );
     }
 
+    if !is_esp32 {
+        arduino_cli::ensure_avr_servo_library(&app, &code).await?;
+    }
+
     let password_input = ota_password.unwrap_or_default();
     let ble_name = ble_ota::sanitize_ble_device_name(ble_device_name.as_deref());
     // Setiap compile ESP32 (USB maupun BLE) menyertakan GarudabotBleOta agar board
@@ -654,9 +658,12 @@ pub async fn board_compile_and_flash(
     }
     arduino_cli::append_compile_speed_args(&mut compile_args, Some(&build_path));
     // Folder arduino-libraries isinya library ESP32. Untuk AVR, Servo.h
-    // harus dari core (WeeeMakeDrive punya salinan Servo.h di src/utility).
+    // harus dari core (WeeeMakeDrive punya salinan Servo.h di src/utility),
+    // jadi AVR hanya mendapat library tertentu (mis. Otto).
     if is_esp32 {
         arduino_cli::append_libraries_quiet(&app, &mut compile_args);
+    } else {
+        arduino_cli::append_avr_libraries(&app, &mut compile_args);
     }
     compile_args.push(sketch_path.clone());
 
@@ -855,6 +862,10 @@ pub async fn board_compile_only(
     let is_esp32 = fqbn.contains("esp32");
     let ble_name = ble_ota::sanitize_ble_device_name(ble_device_name.as_deref());
 
+    if !is_esp32 {
+        arduino_cli::ensure_avr_servo_library(&app, &code).await?;
+    }
+
     let sketch_code = if is_esp32 {
         ble_ota::inject_ble_ota_support(&code, Some(&ble_name))
     } else {
@@ -883,6 +894,8 @@ pub async fn board_compile_only(
     arduino_cli::append_compile_speed_args(&mut compile_args, Some(&build_path));
     if is_esp32 {
         arduino_cli::append_libraries_quiet(&app, &mut compile_args);
+    } else {
+        arduino_cli::append_avr_libraries(&app, &mut compile_args);
     }
     compile_args.push(sketch_path);
 

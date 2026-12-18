@@ -53,7 +53,9 @@ const builtinExtensions = {
     // Maze Solving MRT (tampilan kategori dulu; block menyusul)
     mazesolvingmrt: () => require('../extensions/racero_maze_solving_mrt'),
     // QR Code Scanner (kamera di PC, tidak di-compile ke board)
-    qrcode: () => require('../extensions/racero_qr_code')
+    qrcode: () => require('../extensions/racero_qr_code'),
+    // Otto: robot berkaki dua (hanya lewat Upload)
+    otto: () => require('../extensions/racero_otto')
 };
 
 /**

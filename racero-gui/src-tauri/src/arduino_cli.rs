@@ -594,6 +594,30 @@ pub(crate) async fn ensure_live_mode_libraries(app: &AppHandle) -> Result<(), St
     Ok(())
 }
 
+/// Servo.h bukan bagian core arduino:avr, dan sketchbook terisolasi tidak melihat
+/// library bawaan Arduino IDE. Pasang Servo bila sketch Uno memakainya
+/// (langsung atau lewat Otto). Sketch tanpa servo tidak butuh internet.
+pub(crate) async fn ensure_avr_servo_library(app: &AppHandle, code: &str) -> Result<(), String> {
+    let needs_servo = code.contains("<Servo.h>") || code.contains("<Otto.h>");
+    if !needs_servo || lib_header_exists("Servo", "Servo.h") {
+        return Ok(());
+    }
+    let _ = app.emit("compiler-log", "Menginstal library Servo...\n");
+    let exit = run_arduino_cli_env(
+        app,
+        vec!["lib".into(), "install".into(), "Servo".into()],
+        true,
+    )
+    .await?;
+    if exit != 0 && !lib_header_exists("Servo", "Servo.h") {
+        return Err(format!(
+            "Gagal menginstal library Servo (exit {}). Cek koneksi internet.",
+            exit
+        ));
+    }
+    Ok(())
+}
+
 /// Jalankan arduino-cli sekali (output diam) dengan sketchbook terisolasi.
 async fn run_arduino_cli_env(
     app: &AppHandle,
@@ -631,6 +655,24 @@ pub(crate) fn append_libraries(app: &AppHandle, args: &mut Vec<String>) {
 
 pub(crate) fn append_libraries_quiet(app: &AppHandle, args: &mut Vec<String>) {
     append_libraries_with_log(app, args, false);
+}
+
+/// Library bundel yang juga dipakai board AVR (Uno).
+const AVR_BUNDLED_LIBRARIES: &[&str] = &["Otto"];
+
+/// AVR tidak boleh memakai `--libraries` untuk seluruh folder arduino-libraries
+/// (Servo.h core bisa kalah), jadi library yang aman ditambah satu per satu
+/// dengan `--library`.
+pub(crate) fn append_avr_libraries(app: &AppHandle, args: &mut Vec<String>) {
+    if let Some(dir) = libraries_dir_for_cli(app) {
+        for name in AVR_BUNDLED_LIBRARIES {
+            let library = dir.join(name);
+            if library.is_dir() {
+                args.push("--library".to_string());
+                args.push(path_for_cli(&library));
+            }
+        }
+    }
 }
 
 fn append_libraries_with_log(app: &AppHandle, args: &mut Vec<String>, log_path: bool) {
