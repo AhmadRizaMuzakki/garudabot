@@ -20,6 +20,42 @@ fn motor_cache() -> std::sync::MutexGuard<'static, Option<HashMap<String, i32>>>
     guard
 }
 
+/// Windows COM sering balas ERROR_SEM_TIMEOUT (121) saat USB-serial macet.
+fn serial_err(context: &str, err: impl std::fmt::Display) -> String {
+    let text = err.to_string();
+    if text.contains("121")
+        || text.contains("semaphore timeout")
+        || text.contains("TimedOut")
+        || text.contains("timed out")
+    {
+        return format!(
+            "{context}: koneksi serial timeout (USB putus/macet).\n\n\
+             Cabut-colok kabel USB, lalu Board → Turn Live Mode Off → On, tunggu selesai, baru green flag."
+        );
+    }
+    format!("{context}: {text}")
+}
+
+fn map_firmata_write(pin: i32, err: impl std::fmt::Debug) -> String {
+    serial_err(
+        &format!("FIRMATA: failed to write to pin {pin}"),
+        format!("{:?}", err),
+    )
+}
+
+/// Semua tulis Firmata lewat handle Board yang sama (hindari try_clone konkuren di Windows).
+fn write_sysex(board: &mut Board<Box<dyn SerialPort>>, payload: &[u8], context: &str) -> Result<(), String> {
+    board
+        .connection
+        .write_all(payload)
+        .map_err(|e| serial_err(context, e))?;
+    board
+        .connection
+        .flush()
+        .map_err(|e| serial_err(&format!("{context} (flush)"), e))?;
+    Ok(())
+}
+
 /// SysEx MOTOR_DUAL (0x63) — dual-PWM di StandardFirmata (tanpa WeELF library).
 /// Jangan 0x6D: bentrok PIN_STATE_QUERY → compile "duplicate case value".
 #[tauri::command]
@@ -52,13 +88,9 @@ pub fn pin_motor_dual(
         firmata_rs::END_SYSEX,
     ];
 
-    let mut tx = state.tx_connection.lock().unwrap();
-    if let Some(port) = tx.as_mut() {
-        port.write_all(&payload)
-            .map_err(|e| format!("FIRMATA: motor dual write: {}", e))?;
-        port.flush()
-            .map_err(|e| format!("FIRMATA: motor dual flush: {}", e))?;
-        Ok(())
+    let mut connection_state = state.connection.lock().unwrap();
+    if let Some(board) = connection_state.as_mut() {
+        write_sysex(board, &payload, "FIRMATA: motor dual write")
     } else {
         Err("FIRMATA: Board is not connected!".to_string())
     }
@@ -88,7 +120,7 @@ pub fn firmata_analog_write(
     if pin <= 15 {
         return board
             .analog_write(pin, level)
-            .map_err(|e| format!("FIRMATA: failed to write to pin {}: {:?}", pin, e));
+            .map_err(|e| map_firmata_write(pin, e));
     }
 
     // F0 6F <pin> <lsb> <msb> F7
@@ -100,15 +132,11 @@ pub fn firmata_analog_write(
         ((level >> 7) as u8) & 0x7F,
         firmata_rs::END_SYSEX,
     ];
-    board
-        .connection
-        .write_all(&buf)
-        .map_err(|e| format!("FIRMATA: extended analog pin {}: {}", pin, e))?;
-    board
-        .connection
-        .flush()
-        .map_err(|e| format!("FIRMATA: flush pin {}: {}", pin, e))?;
-    Ok(())
+    write_sysex(
+        board,
+        &buf,
+        &format!("FIRMATA: extended analog pin {pin}"),
+    )
 }
 
 #[tauri::command]
@@ -116,13 +144,23 @@ pub fn pin_digital_write(pin: i32, value: i32, state: State<AppState>) -> Result
     let mut connection_state = state.connection.lock().unwrap();
 
     if let Some(board) = connection_state.as_mut() {
+        if pin < 0 || (pin as usize) >= board.pins.len() {
+            return Err(format!("FIRMATA: pin {} tidak valid", pin));
+        }
         if board.pins[pin as usize].mode != firmata_rs::OUTPUT {
-            board.set_pin_mode(pin, firmata_rs::OUTPUT)
-                .map_err(|e| format!("FIRMATA: failed to set pin {} mode: {:?}", pin, e))?;
+            board
+                .set_pin_mode(pin, firmata_rs::OUTPUT)
+                .map_err(|e| {
+                    serial_err(
+                        &format!("FIRMATA: failed to set pin {pin} mode"),
+                        format!("{:?}", e),
+                    )
+                })?;
         }
 
-        board.digital_write(pin, value)
-            .map_err(|e| format!("FIRMATA: failed to write to pin {}: {:?}", pin, e))?;
+        board
+            .digital_write(pin, value)
+            .map_err(|e| map_firmata_write(pin, e))?;
 
         Ok(())
     } else {
@@ -139,8 +177,14 @@ pub fn pin_pwm_write(pin: i32, value: i32, state: State<AppState>) -> Result<(),
             return Err(format!("FIRMATA: pin {} tidak valid", pin));
         }
         if board.pins[pin as usize].mode != firmata_rs::PWM {
-            board.set_pin_mode(pin, firmata_rs::PWM)
-                .map_err(|e| format!("FIRMATA: failed to set pin {} mode: {:?}", pin, e))?;
+            board
+                .set_pin_mode(pin, firmata_rs::PWM)
+                .map_err(|e| {
+                    serial_err(
+                        &format!("FIRMATA: failed to set pin {pin} mode"),
+                        format!("{:?}", e),
+                    )
+                })?;
         }
 
         firmata_analog_write(board, pin, value)
@@ -158,8 +202,14 @@ pub fn pin_analog_write(pin: i32, value: i32, state: State<AppState>) -> Result<
             return Err(format!("FIRMATA: pin {} tidak valid", pin));
         }
         if board.pins[pin as usize].mode != firmata_rs::PWM {
-            board.set_pin_mode(pin, firmata_rs::PWM)
-                .map_err(|e| format!("FIRMATA: failed to set pin {} mode: {:?}", pin, e))?;
+            board
+                .set_pin_mode(pin, firmata_rs::PWM)
+                .map_err(|e| {
+                    serial_err(
+                        &format!("FIRMATA: failed to set pin {pin} mode"),
+                        format!("{:?}", e),
+                    )
+                })?;
         }
 
         firmata_analog_write(board, pin, value)
@@ -177,8 +227,14 @@ pub fn pin_servo_write(pin: i32, value: i32, state: State<AppState>) -> Result<(
             return Err(format!("FIRMATA: pin {} tidak valid", pin));
         }
         if board.pins[pin as usize].mode != firmata_rs::SERVO {
-            board.set_pin_mode(pin, firmata_rs::SERVO)
-                .map_err(|e| format!("FIRMATA: failed to set pin {} mode: {:?}", pin, e))?;
+            board
+                .set_pin_mode(pin, firmata_rs::SERVO)
+                .map_err(|e| {
+                    serial_err(
+                        &format!("FIRMATA: failed to set pin {pin} mode"),
+                        format!("{:?}", e),
+                    )
+                })?;
         }
 
         firmata_analog_write(board, pin, value)
@@ -188,7 +244,12 @@ pub fn pin_servo_write(pin: i32, value: i32, state: State<AppState>) -> Result<(
 }
 
 #[tauri::command]
-pub async fn pin_tone(state: tauri::State<'_, AppState>, pin: u8, frequency: u16, duration: u16) -> Result<(), String> {
+pub async fn pin_tone(
+    state: tauri::State<'_, AppState>,
+    pin: u8,
+    frequency: u16,
+    duration: u16,
+) -> Result<(), String> {
     let mut payload: Vec<u8> = vec![0xF0, 0x62];
 
     payload.push(0x00);
@@ -202,13 +263,9 @@ pub async fn pin_tone(state: tauri::State<'_, AppState>, pin: u8, frequency: u16
 
     payload.push(0xF7);
 
-    let mut tx_connection_state = state.tx_connection.lock().unwrap();
-    if let Some(port) = tx_connection_state.as_mut() {
-        port.write_all(&payload)
-            .map_err(|e| format!("FIRMATA: can't send Tone SysEx: {}", e))?;
-        port.flush()
-            .map_err(|e| format!("FIRMATA: can't flush connection: {}", e))?;
-        Ok(())
+    let mut connection_state = state.connection.lock().unwrap();
+    if let Some(board) = connection_state.as_mut() {
+        write_sysex(board, &payload, "FIRMATA: can't send Tone SysEx")
     } else {
         Err("FIRMATA: Board is not connected!".to_string())
     }
@@ -218,13 +275,9 @@ pub async fn pin_tone(state: tauri::State<'_, AppState>, pin: u8, frequency: u16
 pub async fn pin_no_tone(state: tauri::State<'_, AppState>, pin: u8) -> Result<(), String> {
     let payload: Vec<u8> = vec![0xF0, 0x5F, 0x01, pin & 0x7F, 0xF7];
 
-    let mut tx_connection_state = state.tx_connection.lock().unwrap();
-    if let Some(port) = tx_connection_state.as_mut() {
-        port.write_all(&payload)
-            .map_err(|e| format!("FIRMATA: can't send noTone SysEx: {}", e))?;
-        port.flush()
-            .map_err(|e| format!("FIRMATA: can't flush connection: {}", e))?;
-        Ok(())
+    let mut connection_state = state.connection.lock().unwrap();
+    if let Some(board) = connection_state.as_mut() {
+        write_sysex(board, &payload, "FIRMATA: can't send noTone SysEx")
     } else {
         Err("FIRMATA: Board is not connected!".to_string())
     }
@@ -236,10 +289,20 @@ pub fn pin_digital_read(pin: i32, state: State<AppState>) -> Result<i32, String>
 
     if let Some(board) = connection_state.as_mut() {
         if board.pins[pin as usize].mode != firmata_rs::INPUT {
-            board.set_pin_mode(pin, firmata_rs::INPUT)
-                .map_err(|e| format!("FIRMATA: failed to set pin {} mode: {:?}", pin, e))?;
-            board.report_digital(pin, 1)
-                .map_err(|e| format!("FIRMATA: failed to enable pin {} reporting: {:?}", pin, e))?;
+            board
+                .set_pin_mode(pin, firmata_rs::INPUT)
+                .map_err(|e| {
+                    serial_err(
+                        &format!("FIRMATA: failed to set pin {pin} mode"),
+                        format!("{:?}", e),
+                    )
+                })?;
+            board.report_digital(pin, 1).map_err(|e| {
+                serial_err(
+                    &format!("FIRMATA: failed to enable pin {pin} reporting"),
+                    format!("{:?}", e),
+                )
+            })?;
         }
 
         Ok(board.pins[pin as usize].value)
@@ -254,10 +317,20 @@ pub fn pin_analog_read(pin: i32, state: State<AppState>) -> Result<i32, String> 
 
     if let Some(board) = connection_state.as_mut() {
         if board.pins[pin as usize].mode != firmata_rs::ANALOG {
-            board.set_pin_mode(pin, firmata_rs::ANALOG)
-                .map_err(|e| format!("FIRMATA: failed to set pin {} mode: {:?}", pin, e))?;
-            board.report_analog(pin, 1)
-                .map_err(|e| format!("FIRMATA: failed to enable pin {} reporting: {:?}", pin, e))?;
+            board
+                .set_pin_mode(pin, firmata_rs::ANALOG)
+                .map_err(|e| {
+                    serial_err(
+                        &format!("FIRMATA: failed to set pin {pin} mode"),
+                        format!("{:?}", e),
+                    )
+                })?;
+            board.report_analog(pin, 1).map_err(|e| {
+                serial_err(
+                    &format!("FIRMATA: failed to enable pin {pin} reporting"),
+                    format!("{:?}", e),
+                )
+            })?;
         }
 
         Ok(board.pins[pin as usize].value)
@@ -267,8 +340,12 @@ pub fn pin_analog_read(pin: i32, state: State<AppState>) -> Result<i32, String> 
 }
 
 #[tauri::command]
-pub async fn pin_ultrasonic_read(state: tauri::State<'_, AppState>, trig: u8, echo: u8) -> Result<f32, String> {
-    let mut payload: Vec<u8>  = vec![0xF0, 0x61];
+pub async fn pin_ultrasonic_read(
+    state: tauri::State<'_, AppState>,
+    trig: u8,
+    echo: u8,
+) -> Result<f32, String> {
+    let mut payload: Vec<u8> = vec![0xF0, 0x61];
 
     payload.push(trig & 0x7F);
     payload.push(trig >> 7);
@@ -278,20 +355,16 @@ pub async fn pin_ultrasonic_read(state: tauri::State<'_, AppState>, trig: u8, ec
 
     payload.push(0xF7);
 
-    let _connection_state = state.connection.lock().unwrap();
-    let mut tx_connection_state = state.tx_connection.lock().unwrap();
-    if let Some(tx_connection) = tx_connection_state.as_mut() {
-        if let Ok(bytes_available) = tx_connection.bytes_to_read() {
+    let mut connection_state = state.connection.lock().unwrap();
+    if let Some(board) = connection_state.as_mut() {
+        if let Ok(bytes_available) = board.connection.bytes_to_read() {
             if bytes_available > 0 {
                 let mut trash = vec![0u8; bytes_available as usize];
-                let _ = tx_connection.read_exact(&mut trash);
+                let _ = board.connection.read_exact(&mut trash);
             }
         }
 
-        tx_connection.write_all(&payload)
-            .map_err(|e| format!("FIRMATA: can't send SysEx: {}", e))?;
-        tx_connection.flush()
-            .map_err(|e| format!("FIRMATA: can't flush connection: {}", e))?;
+        write_sysex(board, &payload, "FIRMATA: can't send SysEx")?;
 
         let mut buffer = [0u8; 1];
         let mut sysex: Vec<u8> = Vec::new();
@@ -301,10 +374,10 @@ pub async fn pin_ultrasonic_read(state: tauri::State<'_, AppState>, trig: u8, ec
 
         loop {
             if start_time.elapsed().as_millis() > 500 {
-                return Err("FIMATA: time out while waiting for ultrasonic response".to_string());
+                return Err("FIRMATA: time out while waiting for ultrasonic response".to_string());
             }
 
-            match tx_connection.read(&mut buffer) {
+            match board.connection.read(&mut buffer) {
                 Ok(1) => {
                     let b = buffer[0];
                     if b == 0xF0 {
@@ -328,10 +401,8 @@ pub async fn pin_ultrasonic_read(state: tauri::State<'_, AppState>, trig: u8, ec
                     }
                 }
                 Ok(_) => {}
-                Err (ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
-                    continue
-                }
-                Err(e) => return Err(format!("FIRMATA: read ultrasonic error: {}", e))
+                Err(ref e) if e.kind() == std::io::ErrorKind::TimedOut => continue,
+                Err(e) => return Err(serial_err("FIRMATA: read ultrasonic error", e)),
             }
         }
     } else {
@@ -350,18 +421,16 @@ pub fn i2c_enable(state: State<'_, AppState>, address: u8, kind: u8) -> Result<(
     display.address = address;
     display.kind = kind;
 
-    let mut payload: Vec<u8>  = vec![0xF0, 0x60];
+    let mut payload: Vec<u8> = vec![0xF0, 0x60];
 
     payload.push((kind & 0x1) | ((address & 0x3F) << 1));
     payload.push(address >> 6);
 
     payload.push(0xF7);
 
-    let mut tx_connection_state = state.tx_connection.lock().unwrap();
-    if let Some(tx_connection) = tx_connection_state.as_mut() {
-        tx_connection.write_all(&payload)
-            .map_err(|e| format!("FIRMATA: can't send SysEx: {}", e))?;
-        Ok(())
+    let mut connection_state = state.connection.lock().unwrap();
+    if let Some(board) = connection_state.as_mut() {
+        write_sysex(board, &payload, "FIRMATA: can't send SysEx")
     } else {
         Err("FIRMATA: Board is not connected!".to_string())
     }
@@ -369,7 +438,7 @@ pub fn i2c_enable(state: State<'_, AppState>, address: u8, kind: u8) -> Result<(
 
 #[tauri::command]
 pub fn i2c_set_cursor(state: State<'_, AppState>, col: u8, row: u8) -> Result<(), String> {
-    let mut payload: Vec<u8>  = Vec::new();
+    let mut payload: Vec<u8> = Vec::new();
     if let Some(display) = state.display.lock().unwrap().as_ref() {
         payload.push(0xF0);
         payload.push(0x71);
@@ -390,11 +459,9 @@ pub fn i2c_set_cursor(state: State<'_, AppState>, col: u8, row: u8) -> Result<()
         payload.push(0xF7);
     }
 
-    let mut tx_connection_state = state.tx_connection.lock().unwrap();
-    if let Some(tx_connection) = tx_connection_state.as_mut() {
-        tx_connection.write_all(&payload)
-            .map_err(|e| format!("FIRMATA: can't send SysEx: {}", e))?;
-        Ok(())
+    let mut connection_state = state.connection.lock().unwrap();
+    if let Some(board) = connection_state.as_mut() {
+        write_sysex(board, &payload, "FIRMATA: can't send SysEx")
     } else {
         Err("FIRMATA: Board is not connected!".to_string())
     }
@@ -402,7 +469,7 @@ pub fn i2c_set_cursor(state: State<'_, AppState>, col: u8, row: u8) -> Result<()
 
 #[tauri::command]
 pub fn i2c_clear_display(state: State<'_, AppState>) -> Result<(), String> {
-    let mut payload: Vec<u8>  = Vec::new();
+    let mut payload: Vec<u8> = Vec::new();
     if let Some(display) = state.display.lock().unwrap().as_ref() {
         payload.push(0xF0);
         payload.push(0x71);
@@ -417,11 +484,9 @@ pub fn i2c_clear_display(state: State<'_, AppState>) -> Result<(), String> {
         payload.push(0xF7);
     }
 
-    let mut tx_connection_state = state.tx_connection.lock().unwrap();
-    if let Some(tx_connection) = tx_connection_state.as_mut() {
-        tx_connection.write_all(&payload)
-            .map_err(|e| format!("FIRMATA: can't send SysEx: {}", e))?;
-        Ok(())
+    let mut connection_state = state.connection.lock().unwrap();
+    if let Some(board) = connection_state.as_mut() {
+        write_sysex(board, &payload, "FIRMATA: can't send SysEx")
     } else {
         Err("FIRMATA: Board is not connected!".to_string())
     }
@@ -429,7 +494,7 @@ pub fn i2c_clear_display(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 pub fn i2c_write_string(state: State<'_, AppState>, string: String) -> Result<(), String> {
-    let mut payload: Vec<u8>  = Vec::new();
+    let mut payload: Vec<u8> = Vec::new();
     if let Some(display) = state.display.lock().unwrap().as_ref() {
         payload.push(0xF0);
         payload.push(0x71);
@@ -452,13 +517,10 @@ pub fn i2c_write_string(state: State<'_, AppState>, string: String) -> Result<()
         payload.push(0xF7);
     }
 
-    let mut tx_connection_state = state.tx_connection.lock().unwrap();
-    if let Some(tx_connection) = tx_connection_state.as_mut() {
-        tx_connection.write_all(&payload)
-            .map_err(|e| format!("FIRMATA: can't send SysEx: {}", e))?;
-        Ok(())
+    let mut connection_state = state.connection.lock().unwrap();
+    if let Some(board) = connection_state.as_mut() {
+        write_sysex(board, &payload, "FIRMATA: can't send SysEx")
     } else {
         Err("FIRMATA: Board is not connected!".to_string())
     }
 }
-

@@ -17,7 +17,6 @@ pub(crate) struct FirmwareConfig {
 pub(crate) struct AppState {
     pub firmware_config: Mutex<Option<FirmwareConfig>>,
     pub connection: Arc<Mutex<Option<firmata_rs::Board<Box<dyn SerialPort>>>>>,
-    pub tx_connection: Arc<Mutex<Option<Box<dyn SerialPort>>>>,
     pub detected_ports: Arc<Mutex<Vec<serde_json::Value>>>,
     pub display: Mutex<Option<DisplayState>>,
     pub watcher_child: Mutex<Option<CommandChild>>,

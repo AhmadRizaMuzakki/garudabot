@@ -16,7 +16,8 @@ import {
 } from '../reducers/board';
 
 import {
-    boards
+    getBoard,
+    resolveBoardName
 } from 'racero-boards';
 import {startBleLive, stopBleLive, isBleLiveActive} from '../lib/ble/ble-live-session.js';
 import {setLiveTransport, isLiveSessionReady} from '../lib/live-transport.js';
@@ -49,10 +50,11 @@ class Board extends React.Component {
         }
     }
     componentDidMount () {
-        const name = this.props.vm &&
-            this.props.vm.runtime &&
-            this.props.vm.runtime.boardConfig &&
-            this.props.vm.runtime.boardConfig.name;
+        const runtime = this.props.vm && this.props.vm.runtime;
+        const name = resolveBoardName(runtime && runtime.boardConfig && runtime.boardConfig.name);
+        if (name && runtime.boardConfig && runtime.boardConfig.name !== name) {
+            runtime.boardConfig.name = name;
+        }
         if (name && name !== this.props.selectedBoardName) {
             this.props.onSetBoardName(name);
         }
@@ -236,8 +238,9 @@ class Board extends React.Component {
             return Promise.reject(new Error('Tauri tidak tersedia.'));
         }
 
-        const boardName = this.props.vm.runtime.boardConfig.name;
-        const board = boards[boardName];
+        const boardName = resolveBoardName(this.props.vm.runtime.boardConfig.name);
+        this.props.vm.runtime.boardConfig.name = boardName;
+        const board = getBoard(boardName);
         if (!board || !board.fqbn) {
             return Promise.reject(new Error(`Board "${boardName}" tidak dikenal.`));
         }

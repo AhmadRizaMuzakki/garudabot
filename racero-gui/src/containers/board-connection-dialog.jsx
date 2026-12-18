@@ -10,7 +10,7 @@ import {
     setConnectedStatus,
     setBleDeviceName
 } from '../reducers/board';
-import { boards } from 'racero-boards';
+import { getBoard } from 'racero-boards';
 import Esp32BleLink from '../lib/ble/esp32-ble-link.js';
 import {startBleLive, stopBleLive, isBleLiveActive} from '../lib/ble/ble-live-session.js';
 import {setLiveTransport} from '../lib/live-transport.js';
@@ -284,7 +284,7 @@ class BoardConnectionDialog extends React.Component {
         if (/esp32/i.test(boardName)) {
             return true;
         }
-        const board = boards[boardName];
+        const board = getBoard(boardName);
         return Boolean(board && board.fqbn && /esp32/i.test(board.fqbn));
     }
     handleConnect (port, label) {

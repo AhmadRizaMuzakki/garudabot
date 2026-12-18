@@ -265,6 +265,7 @@ export const handlers = {
     math_positive_number: methods.handleMathNumber,
     math_slider: methods.handleMathNumber,
     math_slider_motor: methods.handleMathNumber,
+    math_slider_mrtx: methods.handleMathNumber,
 
     operator_add: methods.handleOperatorAdd,
     operator_subtract: methods.handleOperatorSubtract,

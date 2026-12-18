@@ -73,6 +73,12 @@ import mazesolvingmrtInsetIconURL from './mazesolvingmrt/inset.png';
 import qrcodeIconURL from './qrcode/background.svg';
 import qrcodeInsetIconURL from './qrcode/inset.svg';
 
+import mrtxunoIconURL from './mrtxuno/background.png';
+import mrtxunoInsetIconURL from './mrtxuno/inset.png';
+
+import mrtxIconURL from './mrtx/background.png';
+import mrtxInsetIconURL from './mrtx/inset.png';
+
 export default [
     {
         name: (
@@ -468,6 +474,34 @@ export default [
                 defaultMessage="Detect and identify QR Code"
                 description="QR Code Scanner extension description"
                 id="gui.extension.qrcode.description"
+            />
+        ),
+        featured: true
+    },
+    {
+        name: 'Mrtxuno',
+        extensionId: 'mrtxuno',
+        iconURL: mrtxunoIconURL,
+        insetIconURL: mrtxunoInsetIconURL,
+        description: (
+            <FormattedMessage
+                defaultMessage="Mrtxuno blocks for LED, sensors, line tracking, motors, matrix, OLED, and serial."
+                description="Mrtxuno extension description"
+                id="gui.extension.mrtxuno.description"
+            />
+        ),
+        featured: true
+    },
+    {
+        name: 'MRT X',
+        extensionId: 'mrtx',
+        iconURL: mrtxIconURL,
+        insetIconURL: mrtxInsetIconURL,
+        description: (
+            <FormattedMessage
+                defaultMessage="MRT X blocks for LED, motors, sensors, buzzer, ultrasonic, and line tracking."
+                description="MRT X extension description"
+                id="gui.extension.mrtx.description"
             />
         ),
         featured: true

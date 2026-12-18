@@ -1,10 +1,6 @@
 #include "GarudabotBleOta.h"
 
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLEUtils.h>
-#include <BLE2902.h>
-#include <BLEAdvertising.h>
+#include <BLE.h>
 #include <Update.h>
 #if defined(CONFIG_IDF_TARGET_ESP32)
 #include "soc/soc.h"
@@ -12,14 +8,19 @@
 #endif
 
 // OTA Bluetooth + Live Mode. Motor = LEDC langsung (tanpa WeELFESP32Motor).
+// BLE API: ESP32 Arduino core 4.x (#include <BLE.h>, bukan BLEDevice.h).
 
 namespace GarudabotBleOta {
 
 namespace {
 
-BLEServer *server = nullptr;
-BLECharacteristic *txChar = nullptr;
-BLECharacteristic *rxChar = nullptr;
+static const BLEUUID SVC_UUID(SERVICE_UUID);
+static const BLEUUID TX_CHAR_UUID(TX_UUID);
+static const BLEUUID RX_CHAR_UUID(RX_UUID);
+
+BLEServer server;
+BLECharacteristic txChar;
+BLECharacteristic rxChar;
 
 bool deviceConnected = false;
 bool otaInProgress = false;
@@ -35,6 +36,9 @@ String bleName;
 int liveTonePin = -1;
 uint32_t toneStopAtMs = 0;
 static bool pendingReadyNotify = false;
+/** Conn handle terakhir yang subscribe TX notify (BLE 4.x). */
+static uint16_t lastNotifyConn = 0xFFFF;
+static volatile uint16_t subscriberCount = 0;
 
 #define LIVE_PWM_FREQ 20000
 #define LIVE_PWM_BITS 8
@@ -180,12 +184,55 @@ static void writeServoAngle(uint8_t pin, uint8_t angle) {
     }
 }
 
-static void notifyStatus(const char *msg) {
-    if (!txChar || !deviceConnected) {
+/**
+ * Kirim status ke PC lewat TX notify.
+ * BLE 4.x: kirim payload langsung di notify(); aman dipanggil dari onWrite (tanpa delay).
+ */
+static bool notifyStatus(const char *msg) {
+    if (!txChar || !msg) {
+        return false;
+    }
+    if (!deviceConnected && subscriberCount == 0) {
+        return false;
+    }
+
+    const size_t len = strlen(msg);
+    const uint8_t *bytes = reinterpret_cast<const uint8_t *>(msg);
+    txChar.setValue(bytes, len);
+
+    if (lastNotifyConn != 0xFFFF) {
+        if (txChar.notify(lastNotifyConn, bytes, len)) {
+            return true;
+        }
+    }
+    if (txChar.notify(bytes, len)) {
+        return true;
+    }
+    // Satu retry tanpa delay (CCCD kadang belum ter-commit)
+    if (lastNotifyConn != 0xFFFF && txChar.notify(lastNotifyConn, bytes, len)) {
+        return true;
+    }
+    return (bool)txChar.notify(bytes, len);
+}
+
+static void notifyStatusTo(uint16_t connHandle, const char *msg) {
+    if (!txChar || !msg) {
         return;
     }
-    txChar->setValue(msg);
-    txChar->notify();
+    const size_t len = strlen(msg);
+    const uint8_t *bytes = reinterpret_cast<const uint8_t *>(msg);
+    txChar.setValue(bytes, len);
+    if (connHandle != 0xFFFF) {
+        lastNotifyConn = connHandle;
+        if (txChar.notify(connHandle, bytes, len)) {
+            return;
+        }
+        // Fallback broadcast
+        if (txChar.notify(bytes, len)) {
+            return;
+        }
+    }
+    notifyStatus(msg);
 }
 
 static void stopToneNow() {
@@ -250,34 +297,38 @@ static bool dequeueLive(LivePkt *out) {
 }
 
 static void startAdvertising() {
-    BLEAdvertising *advertising = BLEDevice::getAdvertising();
-    if (!advertising) {
-        return;
-    }
     if (advertisingRunning) {
         return;
     }
 
-    BLEAdvertisementData adv;
-    adv.setFlags(0x06);
-    adv.setCompleteServices(BLEUUID(SERVICE_UUID));
+    BLEAdvertising adv = BLE.getAdvertising();
+    if (!adv) {
+        return;
+    }
+
+    BLEAdvertisementData advData;
+    advData.setFlags(BLEAdvFlag::GeneralDisc | BLEAdvFlag::BrEdrNotSupported);
+    advData.addServiceUUID(SVC_UUID);
     const size_t maxNameInAdv = 8;
     if (bleName.length() > 0 && bleName.length() <= maxNameInAdv) {
-        adv.setName(bleName.c_str());
+        advData.setName(bleName);
     }
-    advertising->setAdvertisementData(adv);
+    adv.setAdvertisementData(advData);
 
     BLEAdvertisementData scanResp;
     if (bleName.length() > 0) {
-        scanResp.setName(bleName.c_str());
+        scanResp.setName(bleName);
     }
-    advertising->setScanResponseData(scanResp);
+    adv.setScanResponseData(scanResp);
 
-    advertising->addServiceUUID(BLEUUID(SERVICE_UUID));
-    advertising->setScanResponse(true);
-    advertising->setMinPreferred(0x06);
-    advertising->setMaxPreferred(0x12);
-    advertising->start();
+    adv.addServiceUUID(SVC_UUID);
+    adv.setScanResponse(true);
+    adv.setMinPreferred(0x06);
+    adv.setMaxPreferred(0x12);
+    // 0 = advertise indefinitely
+    if (!adv.start(0)) {
+        return;
+    }
     advertisingRunning = true;
     lastAdvertiseMs = millis();
     advertiseRestartAtMs = 0;
@@ -396,132 +447,132 @@ static void handleLiveCommand(const uint8_t *data, size_t len) {
     }
 }
 
-class ServerCallbacks : public BLEServerCallbacks {
-    void onConnect(BLEServer *pServer) override {
-        (void)pServer;
-        deviceConnected = true;
-        advertisingRunning = false;
-        advertiseRestartAtMs = 0;
-        pendingReadyNotify = true; // notify dari loop(), bukan di callback
+static void handleRxWrite(BLECharacteristic &characteristic, const BLEConnInfo &conn) {
+    size_t len = 0;
+    const uint8_t *raw = characteristic.getValue(&len);
+    String sFallback;
+    if (!raw || len == 0) {
+        // Fallback API 4.x
+        sFallback = characteristic.getStringValue();
+        len = static_cast<size_t>(sFallback.length());
+        raw = reinterpret_cast<const uint8_t *>(sFallback.c_str());
+    }
+    if (!raw || len == 0) {
+        return;
     }
 
-    void onDisconnect(BLEServer *pServer) override {
-        (void)pServer;
-        deviceConnected = false;
+    // Salin dulu — pointer getValue bisa invalid setelah return.
+    uint8_t stackBuf[64];
+    if (len > sizeof(stackBuf)) {
+        len = sizeof(stackBuf);
+    }
+    for (size_t i = 0; i < len; i++) {
+        stackBuf[i] = raw[i];
+    }
+    const uint8_t *data = stackBuf;
+    uint8_t cmd = data[0];
+    const uint16_t connHandle = conn.getHandle();
+
+    // Ping Live Mode: jawab SEGERA (jangan antri) — ini handshake Turn Live Mode On.
+    if (cmd == CMD_LIVE_PING) {
+        deviceConnected = true;
+        if (connHandle != 0xFFFF) {
+            lastNotifyConn = connHandle;
+        }
+        notifyStatusTo(connHandle, "LIVE:7");
+        return;
+    }
+
+    // Live fire-and-forget: salin saja — jangan PWM/motor/delay di sini.
+    // (Ping sudah di-handle di atas.)
+    if (cmd >= CMD_LIVE_DIGITAL_WRITE && cmd <= CMD_LIVE_MOTOR_DUAL &&
+        cmd != CMD_LIVE_PING) {
+        enqueueLive(data, len);
+        return;
+    }
+
+    if (cmd == CMD_BEGIN) {
+        if (len < 5) {
+            notifyStatus("ERR:BEGIN");
+            return;
+        }
+        if (otaInProgress) {
+            Update.abort();
+        }
+        otaExpected = (size_t)data[1] |
+            ((size_t)data[2] << 8) |
+            ((size_t)data[3] << 16) |
+            ((size_t)data[4] << 24);
+        otaReceived = 0;
+        if (otaExpected == 0 || otaExpected > 0x400000) {
+            notifyStatus("ERR:SIZE");
+            otaInProgress = false;
+            return;
+        }
+        if (!Update.begin(otaExpected)) {
+            notifyStatus("ERR:BEGIN_UPD");
+            otaInProgress = false;
+            return;
+        }
+        otaInProgress = true;
+        notifyStatus("ACK:BEGIN");
+        return;
+    }
+
+    if (cmd == CMD_DATA) {
+        if (!otaInProgress || len < 2) {
+            notifyStatus("ERR:DATA");
+            return;
+        }
+        size_t chunkLen = len - 1;
+        size_t written = Update.write(const_cast<uint8_t *>(data + 1), chunkLen);
+        if (written != chunkLen) {
+            Update.abort();
+            otaInProgress = false;
+            notifyStatus("ERR:WRITE");
+            return;
+        }
+        otaReceived += written;
+        if ((otaReceived % 4096) < chunkLen || otaReceived == otaExpected) {
+            char buf[32];
+            snprintf(buf, sizeof(buf), "N:%u", (unsigned)otaReceived);
+            notifyStatus(buf);
+        }
+        return;
+    }
+
+    if (cmd == CMD_END) {
+        if (!otaInProgress) {
+            notifyStatus("ERR:END");
+            return;
+        }
+        if (otaReceived != otaExpected) {
+            Update.abort();
+            otaInProgress = false;
+            notifyStatus("ERR:LEN");
+            return;
+        }
+        if (!Update.end(true)) {
+            otaInProgress = false;
+            notifyStatus("ERR:END_UPD");
+            return;
+        }
+        otaInProgress = false;
+        notifyStatus("OK");
+        otaShouldReboot = true;
+        return;
+    }
+
+    if (cmd == CMD_ABORT) {
         if (otaInProgress) {
             Update.abort();
             otaInProgress = false;
-            otaExpected = 0;
-            otaReceived = 0;
         }
-        // Kosongkan antrian Live saat putus.
-        liveQHead = 0;
-        liveQTail = 0;
-        stopToneNow();
-        scheduleAdvertisingRestart(1500);
+        otaExpected = 0;
+        otaReceived = 0;
+        notifyStatus("ACK:ABORT");
     }
-};
-
-class RxCallbacks : public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic *pCharacteristic) override {
-        String value = pCharacteristic->getValue();
-        if (value.length() == 0) {
-            return;
-        }
-
-        const uint8_t *data = reinterpret_cast<const uint8_t *>(value.c_str());
-        size_t len = static_cast<size_t>(value.length());
-        uint8_t cmd = data[0];
-
-        // Live: salin saja — jangan PWM/motor/delay di sini.
-        if (cmd >= CMD_LIVE_DIGITAL_WRITE && cmd <= CMD_LIVE_MOTOR_DUAL) {
-            enqueueLive(data, len);
-            return;
-        }
-
-        if (cmd == CMD_BEGIN) {
-            if (len < 5) {
-                notifyStatus("ERR:BEGIN");
-                return;
-            }
-            if (otaInProgress) {
-                Update.abort();
-            }
-            otaExpected = (size_t)data[1] |
-                ((size_t)data[2] << 8) |
-                ((size_t)data[3] << 16) |
-                ((size_t)data[4] << 24);
-            otaReceived = 0;
-            if (otaExpected == 0 || otaExpected > 0x400000) {
-                notifyStatus("ERR:SIZE");
-                otaInProgress = false;
-                return;
-            }
-            if (!Update.begin(otaExpected)) {
-                notifyStatus("ERR:BEGIN_UPD");
-                otaInProgress = false;
-                return;
-            }
-            otaInProgress = true;
-            notifyStatus("ACK:BEGIN");
-            return;
-        }
-
-        if (cmd == CMD_DATA) {
-            if (!otaInProgress || len < 2) {
-                notifyStatus("ERR:DATA");
-                return;
-            }
-            size_t chunkLen = len - 1;
-            size_t written = Update.write(const_cast<uint8_t *>(data + 1), chunkLen);
-            if (written != chunkLen) {
-                Update.abort();
-                otaInProgress = false;
-                notifyStatus("ERR:WRITE");
-                return;
-            }
-            otaReceived += written;
-            if ((otaReceived % 4096) < chunkLen || otaReceived == otaExpected) {
-                char buf[32];
-                snprintf(buf, sizeof(buf), "N:%u", (unsigned)otaReceived);
-                notifyStatus(buf);
-            }
-            return;
-        }
-
-        if (cmd == CMD_END) {
-            if (!otaInProgress) {
-                notifyStatus("ERR:END");
-                return;
-            }
-            if (otaReceived != otaExpected) {
-                Update.abort();
-                otaInProgress = false;
-                notifyStatus("ERR:LEN");
-                return;
-            }
-            if (!Update.end(true)) {
-                otaInProgress = false;
-                notifyStatus("ERR:END_UPD");
-                return;
-            }
-            otaInProgress = false;
-            notifyStatus("OK");
-            otaShouldReboot = true;
-            return;
-        }
-
-        if (cmd == CMD_ABORT) {
-            if (otaInProgress) {
-                Update.abort();
-                otaInProgress = false;
-            }
-            otaExpected = 0;
-            otaReceived = 0;
-            notifyStatus("ACK:ABORT");
-        }
-    }
-};
+}
 
 } // namespace
 
@@ -536,6 +587,8 @@ void begin(const char *deviceName, bool initSerial) {
     liveQHead = 0;
     liveQTail = 0;
     pendingReadyNotify = false;
+    lastNotifyConn = 0xFFFF;
+    subscriberCount = 0;
     for (int i = 0; i < 40; i++) {
         livePwmAttached[i] = false;
     }
@@ -556,26 +609,80 @@ void begin(const char *deviceName, bool initSerial) {
     liveMotorIdle(LIVE_M2_IN2);
 
     delay(30);
-    BLEDevice::init(name);
-    server = BLEDevice::createServer();
-    server->setCallbacks(new ServerCallbacks());
 
-    BLEService *service = server->createService(BLEUUID(SERVICE_UUID));
+    BTStatus st = BLE.begin(name);
+    if (!st) {
+        if (initSerial) {
+            Serial.print("[GarudabotBleOta] BLE.begin failed: ");
+            Serial.println(st.toString());
+        }
+        bleReady = false;
+        return;
+    }
 
-    txChar = service->createCharacteristic(
-        BLEUUID(TX_UUID),
-        BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ
+    server = BLE.createServer();
+    server.onConnect([](BLEServer &s, const BLEConnInfo &conn) {
+        (void)s;
+        deviceConnected = true;
+        advertisingRunning = false;
+        advertiseRestartAtMs = 0;
+        lastNotifyConn = conn.getHandle();
+        pendingReadyNotify = true; // notify dari loop(), bukan di callback
+    });
+    server.onDisconnect([](BLEServer &s, const BLEConnInfo &conn, uint8_t reason) {
+        (void)s;
+        (void)conn;
+        (void)reason;
+        deviceConnected = false;
+        lastNotifyConn = 0xFFFF;
+        subscriberCount = 0;
+        if (otaInProgress) {
+            Update.abort();
+            otaInProgress = false;
+            otaExpected = 0;
+            otaReceived = 0;
+        }
+        // Kosongkan antrian Live saat putus.
+        liveQHead = 0;
+        liveQTail = 0;
+        stopToneNow();
+        scheduleAdvertisingRestart(1500);
+    });
+    // Restart advertising dikontrol manual (delay 1.5s) di loop().
+    server.advertiseOnDisconnect(false);
+
+    BLEService service = server.createService(SVC_UUID);
+
+    txChar = service.createCharacteristic(
+        TX_CHAR_UUID,
+        BLEProperty::Notify | BLEProperty::Read,
+        BLEPermission::ReadOpen
     );
-    txChar->addDescriptor(new BLE2902());
-    txChar->setValue("RDY");
+    // CCCD (BLE2902) otomatis untuk Notify.
+    txChar.setValue("RDY");
+    txChar.onSubscribe([](BLECharacteristic &c, const BLEConnInfo &conn, uint16_t subValue) {
+        (void)c;
+        if (subValue != 0) {
+            subscriberCount = 1;
+            lastNotifyConn = conn.getHandle();
+            // Setelah PC enable notify, kirim RDY segera.
+            pendingReadyNotify = true;
+        } else {
+            subscriberCount = 0;
+        }
+    });
 
-    rxChar = service->createCharacteristic(
-        BLEUUID(RX_UUID),
-        BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR
+    rxChar = service.createCharacteristic(
+        RX_CHAR_UUID,
+        BLEProperty::Write | BLEProperty::WriteNR,
+        BLEPermission::WriteOpen
     );
-    rxChar->setCallbacks(new RxCallbacks());
+    rxChar.onWrite([](BLECharacteristic &c, const BLEConnInfo &conn) {
+        handleRxWrite(c, conn);
+    });
 
-    service->start();
+    // v4: commit GATT database lalu baru advertise.
+    server.start();
     delay(40);
     startAdvertising();
     bleReady = true;

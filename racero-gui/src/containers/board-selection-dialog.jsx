@@ -15,7 +15,7 @@ import {
     saveBleNameForBoard
 } from '../lib/ble/ble-device-name.js';
 
-import { boards } from 'racero-boards';
+import { boards, getBoard, resolveBoardName } from 'racero-boards';
 
 import BoardSelectionDialogComponent from '../components/board-selection-dialog/board-selection-dialog.jsx';
 
@@ -33,10 +33,12 @@ class BoardSelectionDialog extends React.Component {
 
     componentDidMount () {
         // Sinkron nama board dari VM (mis. default extension Pins) ke menu bar.
-        const name = this.props.vm &&
-            this.props.vm.runtime &&
-            this.props.vm.runtime.boardConfig &&
-            this.props.vm.runtime.boardConfig.name;
+        const runtime = this.props.vm && this.props.vm.runtime;
+        const rawName = runtime && runtime.boardConfig && runtime.boardConfig.name;
+        const name = resolveBoardName(rawName);
+        if (name && runtime.boardConfig && runtime.boardConfig.name !== name) {
+            runtime.boardConfig.name = name;
+        }
         if (name && name !== this.props.selectedBoardName) {
             this.props.onSetBoardName(name);
         }
@@ -57,6 +59,14 @@ class BoardSelectionDialog extends React.Component {
             vm.runtime.boardConfig.name = board.name;
         }
 
+        if (board.name === 'Mrtxuno' && !vm.extensionManager.isExtensionLoaded('mrtxuno')) {
+            vm.extensionManager.loadExtensionIdSync('mrtxuno');
+        }
+
+        if (board.name === 'MRT X' && !vm.extensionManager.isExtensionLoaded('mrtx')) {
+            vm.extensionManager.loadExtensionIdSync('mrtx');
+        }
+
         ['pins', 'pinsuno', 'pinsesp32'].forEach(extensionId => {
             const extension = vm.extensionManager.getExtensionInstance(extensionId);
             if (extension && typeof extension.changeBoard === 'function' && !extension.forcedBoardName) {
@@ -72,7 +82,8 @@ class BoardSelectionDialog extends React.Component {
         this.props.onSetConnectionDetails(null);
         this.props.onSetBoardName(board.name);
 
-        const fqbn = (boards[board.name] && boards[board.name].fqbn) || '';
+        const selected = getBoard(board.name);
+        const fqbn = (selected && selected.fqbn) || '';
         if (/esp32/i.test(fqbn)) {
             const stored = loadBleNameForBoard(board.name) || DEFAULT_BLE_DEVICE_NAME;
             const saved = saveBleNameForBoard(board.name, stored);

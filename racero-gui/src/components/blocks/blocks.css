@@ -101,7 +101,7 @@
     z-index: $z-index-extension-button;
     display: flex;
     align-items: center;
-    width: 15.25rem;
+    width: calc(var(--blocks-flyout-width, 250px) - 0.5rem);
     height: 2.25rem;
     padding: 0 0.75rem;
     box-sizing: border-box;
@@ -143,4 +143,37 @@
 .blocks :global(.blocklyMinimalBody) {
     min-width: auto;
     min-height: auto;
+}
+
+/* Pegangan geser di tepi palet blok. */
+.blocks :global(.flyoutResizeHandle) {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    z-index: 43;
+    cursor: col-resize;
+    touch-action: none;
+    background: transparent;
+}
+
+.blocks :global(.flyoutResizeHandle)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: transparent;
+}
+
+.blocks :global(.flyoutResizeHandle:hover)::after,
+.blocks :global(.flyoutResizeHandle:active)::after {
+    background: $looks-secondary;
+}
+
+:global(body.flyoutResizeDragging),
+:global(body.flyoutResizeDragging *) {
+    cursor: col-resize !important;
+    user-select: none !important;
 }

@@ -7,6 +7,10 @@
  * 3. Mode OBJEK: classify HANYA crop kotak hijau (sama saat foto & preview)
  *    → 1 kotak tampil + multi-label skor class (softmax)
  * 4. Mode WAJAH: MediaPipe deteksi wajah → classify tiap wajah dengan head yang sama
+ * 5. Open-set gate: cosine similarity ke exemplar training → di luar data = class "unknown"
+ *    (softmax saja tidak bisa menolak wajah asing; sering confidence palsu 100%)
+ * 6. Mode wajah tanpa deteksi wajah → Class netral/Class 1 (bukan unknown)
+ * 7. Kotak deteksi di stage: blok [show/hide] detection box (label class + %)
  *
  * Hindari: KNN + hunting banyak seed COCO (sering nempel muka/tangan).
  * Pola ini = Teachable Machine transfer learning, cukup jelas untuk programmer lain.
@@ -15,8 +19,20 @@ const formatMessage = require('format-message');
 
 require('@tensorflow/tfjs-backend-webgl');
 
+const Runtime = require('../../engine/runtime');
+const StageLayering = require('../../engine/stage-layering');
+const Cast = require('../../util/cast');
+
 const STAGE_WIDTH = 480;
 const STAGE_HEIGHT = 360;
+
+/** Warna kotak deteksi di stage (selaras ML Lab). */
+const DETECT_BOX_COLORS = [
+    '#4ECDC4', '#FF8A65', '#FFD54F', '#81C784',
+    '#64B5F6', '#CE93D8', '#F48FB1', '#A5D6A7'
+];
+const UNKNOWN_BOX_COLOR = '#F97316';
+
 const PREDICT_INTERVAL_MS = 150;
 const MIN_CONFIDENCE = 0.45;
 const FACE_CLASS_MIN = 0.12;
@@ -29,6 +45,27 @@ const HEAD_EPOCHS = 40;
 const HEAD_BATCH = 16;
 /** Confidence minimum tampil kotak benda (TM-style: cukup yakin). */
 const OBJECT_POSITIVE_MIN = 25;
+
+/**
+ * Open-set / unknown: softmax saja selalu memaksa salah satu class (sering 100%).
+ * Tolak prediksi bila embedding terlalu jauh dari contoh training.
+ */
+const UNKNOWN_CLASS = 'unknown';
+const OPENSET_MAX_EXEMPLARS = 48;
+/**
+ * Ambang cosine ke exemplar training.
+ * Sengaja longgar: crop prediksi (MediaPipe) beda dari crop foto train,
+ * jadi similarity wajah sendiri sering jauh di bawah sim antar-sample train.
+ */
+const OPENSET_DEFAULT_MIN_SIM = 0.62;
+const OPENSET_MIN_SIM_FLOOR = 0.48;
+const OPENSET_MIN_SIM_CEIL = 0.78;
+/**
+ * Class orang (bukan netral/latar): wajib mirip exemplar class itu.
+ * Softmax sering 100% ke class wajah bila lawannya cuma latar — jangan dipercaya.
+ */
+const OPENSET_PERSON_MIN_SIM = 0.72;
+const OPENSET_PERSON_SOFT_SIM = 0.66;
 
 /**
  * Panduan foto objek (selaras CSS .detectFrameObject).
@@ -73,6 +110,10 @@ class RaceroImageClassify {
         this._labPredictBusy = false;
         this._nextClassNum = 3;
         this._labelNames = [];
+        /** @type {Float32Array[][]} exemplar embedding per class (L2-normalized) */
+        this._classExemplars = [];
+        /** Cosine similarity minimum ke exemplar training; di bawah ini = unknown */
+        this._openSetThreshold = OPENSET_DEFAULT_MIN_SIM;
 
         this._mobilenet = null;
         /** @deprecated diganti _headModel (TM-style). Masih dibaca slot lama. */
@@ -108,6 +149,20 @@ class RaceroImageClassify {
         this._tmMetadata = null;
         this.tmModelUrl = '';
         this._tmPredictBusy = false;
+
+        /** Kotak deteksi di stage (seperti QR / preview ML Lab). */
+        this._showBox = true;
+        this._boxCanvas = null;
+        this._boxSkinId = -1;
+        this._boxDrawableId = -1;
+        this._boxVisible = false;
+
+        if (this.runtime) {
+            this.runtime.on(Runtime.PROJECT_STOP_ALL, () => {
+                this.stopClassifying();
+                this._clearDetectionBox();
+            });
+        }
     }
 
     _createEmptyModeSlot (mode) {
@@ -127,12 +182,30 @@ class RaceroImageClassify {
             knn: null,
             headModel: null,
             labelNames: [],
-            nextClassNum: 3
+            nextClassNum: 3,
+            classExemplars: [],
+            openSetThreshold: OPENSET_DEFAULT_MIN_SIM
         };
+    }
+
+    _clearOpenSetMemory () {
+        this._classExemplars = [];
+        this._openSetThreshold = OPENSET_DEFAULT_MIN_SIM;
     }
 
     _isIdleClassName (name) {
         return IDLE_CLASS_RE.test(String(name || '').trim());
+    }
+
+    /** Nama class netral/latar (Class 1 / netral / idle) dari label terlatih. */
+    _resolveIdleClassName (classNames) {
+        const names = (classNames && classNames.length) ?
+            classNames :
+            (this._labelNames || []);
+        for (let i = 0; i < names.length; i++) {
+            if (this._isIdleClassName(names[i])) return names[i];
+        }
+        return names[0] || 'Class 1';
     }
 
     /** Pastikan mode objek punya class negatif "netral". */
@@ -172,6 +245,10 @@ class RaceroImageClassify {
         slot.headModel = this._headModel;
         slot.labelNames = (this._labelNames || []).slice();
         slot.nextClassNum = this._nextClassNum || 3;
+        slot.classExemplars = this._classExemplars || [];
+        slot.openSetThreshold = typeof this._openSetThreshold === 'number' ?
+            this._openSetThreshold :
+            OPENSET_DEFAULT_MIN_SIM;
         this._modeSlots[key] = slot;
     }
 
@@ -189,6 +266,10 @@ class RaceroImageClassify {
         this._headModel = slot.headModel || null;
         this._labelNames = (slot.labelNames || []).slice();
         this._nextClassNum = slot.nextClassNum || 3;
+        this._classExemplars = slot.classExemplars || [];
+        this._openSetThreshold = typeof slot.openSetThreshold === 'number' ?
+            slot.openSetThreshold :
+            OPENSET_DEFAULT_MIN_SIM;
         this._trackMap = Object.create(null);
         this.currentDetections = [];
         this.currentLabels = [];
@@ -262,6 +343,22 @@ class RaceroImageClassify {
                         description: 'Stop live classification'
                     })
                 },
+                {
+                    opcode: 'setBoundingBox',
+                    blockType: 'command',
+                    text: formatMessage({
+                        id: 'imageclassify.setBoundingBox',
+                        default: '[BOX_STATE] detection box',
+                        description: 'Show or hide the face/object detection box on the stage'
+                    }),
+                    arguments: {
+                        BOX_STATE: {
+                            type: 'string',
+                            menu: 'BOX_STATE',
+                            defaultValue: 'show'
+                        }
+                    }
+                },
                 '---',
                 {
                     opcode: 'whenClassDetected',
@@ -327,17 +424,46 @@ class RaceroImageClassify {
                 classMenu: {
                     acceptReporters: true,
                     items: 'getClassMenuItems'
+                },
+                BOX_STATE: {
+                    acceptReporters: false,
+                    items: [
+                        {
+                            text: formatMessage({
+                                id: 'imageclassify.showBox',
+                                default: 'show',
+                                description: 'Show detection bounding box'
+                            }),
+                            value: 'show'
+                        },
+                        {
+                            text: formatMessage({
+                                id: 'imageclassify.hideBox',
+                                default: 'hide',
+                                description: 'Hide detection bounding box'
+                            }),
+                            value: 'hide'
+                        }
+                    ]
                 }
             }
         };
     }
 
     getClassMenuItems () {
+        let items;
         if (this.modelSource === 'teachablemachine' && this._labelNames && this._labelNames.length) {
-            return this._labelNames.slice();
+            items = this._labelNames.slice();
+        } else if (!this.classes.length) {
+            items = ['Class 1', 'Class 2'];
+        } else {
+            items = this.classes.map(c => c.name);
         }
-        if (!this.classes.length) return ['Class 1', 'Class 2'];
-        return this.classes.map(c => c.name);
+        // Agar CCTV / alarm bisa pakai: when class [unknown] detected
+        if (items.indexOf(UNKNOWN_CLASS) === -1) {
+            items = items.concat([UNKNOWN_CLASS]);
+        }
+        return items;
     }
 
     /**
@@ -416,6 +542,7 @@ class RaceroImageClassify {
             this._disposeHeadModel(this._headModel);
             this._headModel = null;
             this._knn = null;
+            this._clearOpenSetMemory();
             this._trackMap = Object.create(null);
             this.currentDetections = [];
             this.currentLabels = labels.map(name => ({className: name, confidence: 0}));
@@ -596,6 +723,7 @@ class RaceroImageClassify {
         this._disposeHeadModel(this._headModel);
         this._headModel = null;
         this._knn = null;
+        this._clearOpenSetMemory();
         this._refreshBlocks();
         return true;
     }
@@ -651,6 +779,7 @@ class RaceroImageClassify {
         this._headModel = null;
         this._knn = null;
         this._labelNames = [];
+        this._clearOpenSetMemory();
         this._saveModeSlot(this.detectMode);
     }
 
@@ -726,11 +855,15 @@ class RaceroImageClassify {
                 // eslint-disable-next-line no-await-in-loop
                 const img = await this._loadImage(dataUrl);
                 if (!img) continue;
-                // Objek: sample sudah crop guide; wajah: center crop
+                // Objek: sample sudah crop guide.
+                // Wajah: fitContain + centerCrop biar mendekati variasi kotak MediaPipe saat preview.
                 // eslint-disable-next-line no-await-in-loop
                 const views = this.detectMode === 'objects' ?
                     await this._objectTrainViews(img) :
-                    [this._centerCropToCanvas(img)];
+                    [
+                        this._fitContainToCanvas(img),
+                        this._centerCropToCanvas(img)
+                    ].filter(Boolean);
                 for (let v = 0; v < views.length; v++) {
                     const cropped = views[v];
                     if (!cropped) continue;
@@ -759,6 +892,11 @@ class RaceroImageClassify {
             embeddingTensors.length = 0;
             const embSize = xs.shape[1];
             ys = tf.oneHot(tf.tensor1d(labelIds, 'int32'), labelNames.length);
+
+            // Open-set memory: exemplar + ambang similarity dari data train
+            if (onProgress) onProgress('Open-set memory…');
+            const embRows = await xs.array();
+            this._buildOpenSetFromEmbeddings(embRows, labelIds, labelNames.length);
 
             head = tf.sequential({
                 layers: [
@@ -800,6 +938,7 @@ class RaceroImageClassify {
             if (xs) xs.dispose();
             if (ys) ys.dispose();
             this._disposeHeadModel(head);
+            this._clearOpenSetMemory();
             return {
                 ok: false,
                 message: eTrain && eTrain.message ?
@@ -831,11 +970,13 @@ class RaceroImageClassify {
         this.isTrained = true;
         this._trackMap = Object.create(null);
         this._saveModeSlot(this.detectMode);
+        this._refreshBlocks();
 
         if (onProgress) onProgress('Selesai');
         return {
             ok: true,
-            message: `Trained ${count} views · ${HEAD_EPOCHS} epoch · mode ${this.detectMode}.`,
+            message: `Trained ${count} views · ${HEAD_EPOCHS} epoch · mode ${this.detectMode}` +
+                ` · unknown gate sim≥${(this._openSetThreshold || 0).toFixed(2)}.`,
             exampleCount: count
         };
     }
@@ -894,8 +1035,21 @@ class RaceroImageClassify {
                         scoreByClass[d.className] || 0,
                         d.confidence || 0
                     );
+                    // Tampilkan juga skor softmax class (jangan biarkan pengguna=0 saat unknown)
+                    if (d.confidences) {
+                        const ck = Object.keys(d.confidences);
+                        for (let k = 0; k < ck.length; k++) {
+                            const name = ck[k];
+                            const v = d.confidences[name];
+                            if (typeof v !== 'number') continue;
+                            scoreByClass[name] = Math.max(scoreByClass[name] || 0, v);
+                        }
+                    }
                 }
                 if (!detections.length) {
+                    // Tidak ada wajah terdeteksi → Class netral/Class 1, BUKAN unknown.
+                    // unknown hanya untuk wajah yang terdeteksi tapi di luar data train.
+                    const idleName = this._resolveIdleClassName(classNames);
                     const fillCanvas = this._centerCropToCanvas(element);
                     const whole = await this._classifyCanvas(fillCanvas);
                     if (whole && whole.confidences) {
@@ -903,9 +1057,29 @@ class RaceroImageClassify {
                         for (let k = 0; k < keys.length; k++) {
                             const name = keys[k];
                             const v = whole.confidences[name];
-                            if (typeof v === 'number') scoreByClass[name] = v;
+                            if (typeof v !== 'number') continue;
+                            // Abaikan skor "unknown" dari open-set full-frame
+                            if (name === UNKNOWN_CLASS) continue;
+                            scoreByClass[name] = v;
                         }
                     }
+                    // Paksa hasil = idle; redam class orang agar tidak menang
+                    for (let i = 0; i < classNames.length; i++) {
+                        const name = classNames[i];
+                        if (name === idleName) continue;
+                        scoreByClass[name] = Math.min(scoreByClass[name] || 0, 12);
+                    }
+                    let idleConf = 75;
+                    if (whole && whole.className === idleName && !whole.unknown) {
+                        idleConf = Math.max(60, Math.min(100, whole.confidence || 75));
+                    } else if (typeof scoreByClass[idleName] === 'number' &&
+                        scoreByClass[idleName] > 0) {
+                        idleConf = Math.max(60, Math.min(100, scoreByClass[idleName]));
+                    }
+                    scoreByClass[idleName] = idleConf;
+                    scoreByClass[UNKNOWN_CLASS] = 0;
+                    // Tanpa kotak wajah — currentClass diisi dari score idle di bawah
+                    detections = [];
                 }
             } else {
                 // Objek: 1 kotak tampil + multi-label skor class
@@ -946,7 +1120,14 @@ class RaceroImageClassify {
             const uniq = classNames.map(name => ({
                 className: name,
                 confidence: Math.max(0, Math.min(100, scoreByClass[name] || 0))
-            })).sort((a, b) => b.confidence - a.confidence);
+            }));
+            if ((scoreByClass[UNKNOWN_CLASS] || 0) > 0) {
+                uniq.push({
+                    className: UNKNOWN_CLASS,
+                    confidence: Math.max(0, Math.min(100, scoreByClass[UNKNOWN_CLASS] || 0))
+                });
+            }
+            uniq.sort((a, b) => b.confidence - a.confidence);
 
             this.currentDetections = detections;
             this.currentLabels = uniq;
@@ -1061,16 +1242,21 @@ class RaceroImageClassify {
             if (bw < 0.04 || bh < 0.04) continue;
 
             const region = {x: bx, y: by, w: bw, h: bh};
-            let className = 'unknown';
+            let className = UNKNOWN_CLASS;
             let confidence = 40;
             let confidences = null;
             if (classNames.length) {
                 const scored = await this._classifyRegion(element, region);
                 if (scored) {
-                    className = scored.className;
-                    confidence = scored.confidence >= FACE_CLASS_MIN * 100 ?
-                        scored.confidence :
-                        Math.max(25, scored.confidence);
+                    className = scored.className || UNKNOWN_CLASS;
+                    // Jangan naikkan confidence palsu untuk unknown / skor rendah
+                    if (className === UNKNOWN_CLASS || scored.unknown) {
+                        confidence = Math.max(0, Math.min(100, scored.confidence || 0));
+                    } else {
+                        confidence = scored.confidence >= FACE_CLASS_MIN * 100 ?
+                            scored.confidence :
+                            Math.max(25, scored.confidence);
+                    }
                     confidences = scored.confidences || null;
                 }
             }
@@ -1179,12 +1365,17 @@ class RaceroImageClassify {
                             second = v;
                         }
                     }
-                    return {
+                    // Open-set: bandingkan embedding ke exemplar training
+                    const emb = this._activationToNormalizedVector(activation);
+                    const maxSim = this._maxExemplarSimilarity(emb);
+                    return this._applyOpenSetGate({
                         className: bestName,
                         confidence: best,
                         margin: (best - second) / 100,
-                        confidences: confidencesPct
-                    };
+                        confidences: confidencesPct,
+                        maxSim,
+                        emb
+                    });
                 } finally {
                     probs.dispose();
                 }
@@ -1214,15 +1405,298 @@ class RaceroImageClassify {
                 const name = this._labelNames[i];
                 if (confidencesPct[name] == null) confidencesPct[name] = 0;
             }
-            return {
+            const emb = this._activationToNormalizedVector(activation);
+            const maxSim = this._maxExemplarSimilarity(emb);
+            return this._applyOpenSetGate({
                 className: result.label,
                 confidence: conf,
                 margin: (conf - second) / 100,
-                confidences: confidencesPct
-            };
+                confidences: confidencesPct,
+                maxSim,
+                emb
+            });
         } finally {
             activation.dispose();
         }
+    }
+
+    /**
+     * Bangun exemplar + ambang unknown dari embedding hasil train.
+     * @param {number[][]} embRows
+     * @param {number[]} labelIds
+     * @param {number} numClasses
+     */
+    _buildOpenSetFromEmbeddings (embRows, labelIds, numClasses) {
+        const buckets = [];
+        for (let c = 0; c < numClasses; c++) buckets.push([]);
+
+        const trainSims = [];
+        for (let i = 0; i < embRows.length; i++) {
+            const cid = labelIds[i];
+            if (cid < 0 || cid >= numClasses) continue;
+            const vec = this._normalizeVector(embRows[i]);
+            if (!vec) continue;
+            buckets[cid].push(vec);
+        }
+
+        // Subsample per class + hitung kemiripan ke centroid class sendiri
+        const exemplars = [];
+        const personSims = [];
+        const labels = this._labelNames || [];
+        for (let c = 0; c < numClasses; c++) {
+            const list = buckets[c];
+            const kept = this._subsampleExemplars(list, OPENSET_MAX_EXEMPLARS);
+            exemplars.push(kept);
+            if (!list.length) continue;
+            const centroid = this._meanNormalized(list);
+            if (!centroid) continue;
+            const isPerson = !this._isIdleClassName(labels[c] || '');
+            for (let i = 0; i < list.length; i++) {
+                const s = this._cosineSimilarity(list[i], centroid);
+                trainSims.push(s);
+                if (isPerson) personSims.push(s);
+            }
+        }
+
+        this._classExemplars = exemplars;
+        const useSims = (this.detectMode === 'faces' && personSims.length) ?
+            personSims :
+            trainSims;
+        if (!useSims.length) {
+            this._openSetThreshold = this.detectMode === 'faces' ?
+                OPENSET_PERSON_SOFT_SIM :
+                OPENSET_DEFAULT_MIN_SIM;
+            return;
+        }
+        useSims.sort((a, b) => a - b);
+        // Persentil rendah antar sample-train (biasanya tinggi ~0.85–0.95).
+        // Preview live lebih rendah → slack; class orang tetap di atas PERSON_SOFT.
+        const idx = Math.max(0, Math.min(
+            useSims.length - 1,
+            Math.floor(useSims.length * 0.1)
+        ));
+        const p10 = useSims[idx];
+        const thr = this.detectMode === 'faces' ?
+            Math.min(OPENSET_PERSON_MIN_SIM, Math.max(OPENSET_PERSON_SOFT_SIM, p10 - 0.18)) :
+            Math.min(0.72, p10 - 0.14);
+        this._openSetThreshold = Math.max(
+            OPENSET_MIN_SIM_FLOOR,
+            Math.min(OPENSET_MIN_SIM_CEIL, thr)
+        );
+    }
+
+    _subsampleExemplars (list, maxKeep) {
+        if (!list || !list.length) return [];
+        if (list.length <= maxKeep) return list.slice();
+        const out = [];
+        const step = list.length / maxKeep;
+        for (let i = 0; i < maxKeep; i++) {
+            out.push(list[Math.min(list.length - 1, Math.floor(i * step))]);
+        }
+        return out;
+    }
+
+    _meanNormalized (vectors) {
+        if (!vectors || !vectors.length) return null;
+        const dim = vectors[0].length;
+        const sum = new Float32Array(dim);
+        for (let i = 0; i < vectors.length; i++) {
+            const v = vectors[i];
+            for (let d = 0; d < dim; d++) sum[d] += v[d];
+        }
+        for (let d = 0; d < dim; d++) sum[d] /= vectors.length;
+        return this._normalizeVector(sum);
+    }
+
+    _normalizeVector (arr) {
+        if (!arr || !arr.length) return null;
+        const out = arr instanceof Float32Array ? new Float32Array(arr) : Float32Array.from(arr);
+        let norm = 0;
+        for (let i = 0; i < out.length; i++) norm += out[i] * out[i];
+        norm = Math.sqrt(norm);
+        if (!norm || !isFinite(norm)) return null;
+        for (let i = 0; i < out.length; i++) out[i] /= norm;
+        return out;
+    }
+
+    _cosineSimilarity (a, b) {
+        if (!a || !b || a.length !== b.length) return 0;
+        let dot = 0;
+        for (let i = 0; i < a.length; i++) dot += a[i] * b[i];
+        return dot;
+    }
+
+    _activationToNormalizedVector (activation) {
+        // activation: [1, D] atau [D]
+        const data = activation.dataSync ? activation.dataSync() : null;
+        if (!data || !data.length) return null;
+        // Jika batch dim ada, ambil baris pertama
+        const size = activation.shape && activation.shape.length === 2 ?
+            activation.shape[1] :
+            data.length;
+        const slice = size < data.length ? data.subarray(0, size) : data;
+        return this._normalizeVector(slice);
+    }
+
+    _maxExemplarSimilarity (emb) {
+        if (!emb || !this._classExemplars || !this._classExemplars.length) {
+            return 1; // tanpa memory → jangan blokir (fallback lama)
+        }
+        let maxSim = -1;
+        for (let c = 0; c < this._classExemplars.length; c++) {
+            const s = this._maxExemplarSimilarityForClassIndex(c, emb);
+            if (s > maxSim) maxSim = s;
+        }
+        return maxSim < 0 ? 0 : maxSim;
+    }
+
+    _maxExemplarSimilarityForClassIndex (classIndex, emb) {
+        if (!emb || classIndex < 0 || !this._classExemplars) return 0;
+        const list = this._classExemplars[classIndex] || [];
+        let maxSim = -1;
+        for (let i = 0; i < list.length; i++) {
+            const s = this._cosineSimilarity(emb, list[i]);
+            if (s > maxSim) maxSim = s;
+        }
+        return maxSim < 0 ? 0 : maxSim;
+    }
+
+    _classIndexByName (name) {
+        const labels = this._labelNames || [];
+        for (let i = 0; i < labels.length; i++) {
+            if (labels[i] === name) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * Softmax winner + open-set gate.
+     *
+     * Penting: kalau lawan class-nya hanya latar/netral, softmax hampir selalu
+     * 100% ke class wajah — itu BUKAN bukti orangnya dikenal. Keputusan "dikenal"
+     * memakai cosine ke exemplar class pemenang saja.
+     */
+    _applyOpenSetGate (pred) {
+        const thr = typeof this._openSetThreshold === 'number' ?
+            this._openSetThreshold :
+            OPENSET_DEFAULT_MIN_SIM;
+        const maxSim = typeof pred.maxSim === 'number' ? pred.maxSim : 1;
+        const confidences = Object.assign(Object.create(null), pred.confidences || {});
+        confidences[UNKNOWN_CLASS] = confidences[UNKNOWN_CLASS] || 0;
+
+        const hasMemory = this._classExemplars && this._classExemplars.some(
+            list => list && list.length
+        );
+        if (!hasMemory) {
+            return {
+                className: pred.className,
+                confidence: pred.confidence,
+                margin: pred.margin,
+                confidences,
+                unknown: false,
+                maxSim
+            };
+        }
+
+        const winName = pred.className || '';
+        const winIdx = this._classIndexByName(winName);
+        const emb = pred.emb || null;
+        const winSim = winIdx >= 0 ?
+            this._maxExemplarSimilarityForClassIndex(winIdx, emb) :
+            0;
+        const classSim = winSim > 0 ? winSim : maxSim;
+        const idleClass = winName && this._isIdleClassName(winName);
+        const personClass = winName && !idleClass;
+
+        // Class netral/latar: jangan diubah jadi unknown (CCTV: tidak ada wajah = Class 1)
+        if (idleClass) {
+            const simPct = Math.max(0, Math.min(100, classSim * 100));
+            const confidence = Math.round(
+                Math.min(100, Math.max(
+                    55,
+                    0.5 * (pred.confidence || 0) + 0.5 * Math.max(simPct, 70)
+                ))
+            );
+            confidences[winName] = confidence;
+            confidences[UNKNOWN_CLASS] = 0;
+            return {
+                className: winName,
+                confidence,
+                margin: pred.margin,
+                confidences,
+                unknown: false,
+                maxSim: classSim
+            };
+        }
+
+        // Class orang: ambang lebih ketat, abaikan "softmax 100%"
+        const needSim = personClass ?
+            Math.max(thr, OPENSET_PERSON_MIN_SIM) :
+            thr;
+        const softSim = personClass ?
+            Math.max(thr - 0.04, OPENSET_PERSON_SOFT_SIM) :
+            Math.max(0.52, thr - 0.06);
+
+        const toUnknown = sim => {
+            const rejectStrength = Math.min(
+                1,
+                (needSim - sim) / Math.max(0.08, needSim)
+            );
+            const unknownConf = Math.round(40 + rejectStrength * 55);
+            // Turunkan skor class terlatih di bar (jangan biarkan 100% palsu)
+            const labels = this._labelNames || [];
+            for (let i = 0; i < labels.length; i++) {
+                const n = labels[i];
+                const raw = typeof confidences[n] === 'number' ? confidences[n] : 0;
+                confidences[n] = Math.round(Math.min(raw, Math.max(0, sim * 55)));
+            }
+            confidences[UNKNOWN_CLASS] = unknownConf;
+            return {
+                className: UNKNOWN_CLASS,
+                confidence: unknownConf,
+                margin: pred.margin,
+                confidences,
+                unknown: true,
+                maxSim: sim
+            };
+        };
+
+        if (classSim < softSim) {
+            return toUnknown(classSim);
+        }
+
+        if (classSim < needSim) {
+            // Zona abu-abu: masih label class, confidence = kemiripan (bukan softmax)
+            const confidence = Math.round(Math.max(25, Math.min(85, classSim * 100)));
+            if (winName) confidences[winName] = confidence;
+            confidences[UNKNOWN_CLASS] = Math.round(Math.max(0, (needSim - classSim) * 200));
+            return {
+                className: winName,
+                confidence,
+                margin: pred.margin,
+                confidences,
+                unknown: false,
+                maxSim: classSim
+            };
+        }
+
+        // Dikenal: confidence mengikuti kemiripan ke exemplar (+ sedikit softmax)
+        const simPct = Math.max(0, Math.min(100, classSim * 100));
+        const confidence = Math.round(
+            Math.min(100, personClass ?
+                (0.25 * (pred.confidence || 0) + 0.75 * simPct) :
+                (0.55 * (pred.confidence || 0) + 0.45 * simPct))
+        );
+        if (winName) confidences[winName] = confidence;
+        confidences[UNKNOWN_CLASS] = 0;
+        return {
+            className: winName,
+            confidence: Math.max(0, Math.min(100, confidence)),
+            margin: pred.margin,
+            confidences,
+            unknown: false,
+            maxSim: classSim
+        };
     }
 
     // --- Tracking & geometry ---
@@ -1403,6 +1877,11 @@ class RaceroImageClassify {
         if (this.isPredicting) return;
         this.isPredicting = true;
         this.runtime.ioDevices.video.enableVideo();
+        // Stage tanpa mirror (bukan selfie) — kotak deteksi selaras arah kamera nyata
+        this.runtime.ioDevices.video.mirror = false;
+        if (this.runtime.ioDevices.video.provider) {
+            this.runtime.ioDevices.video.provider.mirror = false;
+        }
         this._predictLoop();
     }
 
@@ -1412,6 +1891,15 @@ class RaceroImageClassify {
             clearTimeout(this._predictTimer);
             this._predictTimer = null;
         }
+        this._clearDetectionBox();
+    }
+
+    /**
+     * Tampilkan / sembunyikan kotak deteksi di stage (label class + %).
+     */
+    setBoundingBox (args) {
+        this._showBox = Cast.toString(args.BOX_STATE) !== 'hide';
+        this._drawDetectionBoxes();
     }
 
     whenClassDetected (args) {
@@ -1419,7 +1907,12 @@ class RaceroImageClassify {
             (this.modelSource === 'teachablemachine' && this._tmModel);
         if (!this.isPredicting || !ready) return false;
         const wanted = String(args.CLASS || '');
-        return this.currentClass === wanted && this.currentConfidence >= MIN_CONFIDENCE * 100;
+        if (this.currentClass !== wanted) return false;
+        // Unknown: ambang lebih rendah agar alarm CCTV bisa triggger
+        if (wanted === UNKNOWN_CLASS) {
+            return this.currentConfidence >= 25;
+        }
+        return this.currentConfidence >= MIN_CONFIDENCE * 100;
     }
 
     isClass (args) {
@@ -1437,6 +1930,105 @@ class RaceroImageClassify {
     isModelReady () {
         return !!(this.isTrained ||
             (this.modelSource === 'teachablemachine' && this._tmModel));
+    }
+
+    _colorForClassName (name) {
+        const key = String(name || '').trim().toLowerCase();
+        if (key === UNKNOWN_CLASS) return UNKNOWN_BOX_COLOR;
+        if (!key) return DETECT_BOX_COLORS[0];
+        let hash = 0;
+        for (let i = 0; i < key.length; i++) {
+            hash = ((hash << 5) - hash) + key.charCodeAt(i);
+            hash |= 0;
+        }
+        return DETECT_BOX_COLORS[Math.abs(hash) % DETECT_BOX_COLORS.length];
+    }
+
+    _ensureBoxLayer () {
+        const renderer = this.runtime && this.runtime.renderer;
+        if (!renderer || typeof document === 'undefined') return false;
+        if (this._boxSkinId !== -1) return true;
+
+        this._boxCanvas = document.createElement('canvas');
+        this._boxCanvas.width = STAGE_WIDTH;
+        this._boxCanvas.height = STAGE_HEIGHT;
+        this._boxSkinId = renderer.createBitmapSkin(this._boxCanvas, 1);
+        this._boxDrawableId = renderer.createDrawable(StageLayering.PEN_LAYER);
+        renderer.updateDrawableSkinId(this._boxDrawableId, this._boxSkinId);
+        renderer.updateDrawableVisible(this._boxDrawableId, false);
+        return true;
+    }
+
+    _clearDetectionBox () {
+        if (this._boxVisible && this._boxDrawableId !== -1 && this.runtime.renderer) {
+            this.runtime.renderer.updateDrawableVisible(this._boxDrawableId, false);
+            this._boxVisible = false;
+            this.runtime.requestRedraw();
+        }
+    }
+
+    /**
+     * Gambar kotak deteksi di stage: border + tag "class xx%" (mirip ML Lab).
+     * Koordinat box dinormalisasi 0–1; di-mirror horizontal jika video stage mirror.
+     */
+    _drawDetectionBoxes () {
+        const list = (this.currentDetections || [])
+            .filter(d => d && d.box && d.box.w > 0.01 && d.box.h > 0.01)
+            .filter(d => !this._isIdleClassName(d.className))
+            .sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
+
+        const shouldShow = this._showBox && this.isPredicting && list.length > 0;
+        if (!shouldShow) {
+            this._clearDetectionBox();
+            return;
+        }
+        if (!this._ensureBoxLayer()) return;
+
+        const ctx = this._boxCanvas.getContext('2d');
+        ctx.clearRect(0, 0, STAGE_WIDTH, STAGE_HEIGHT);
+
+        const mirror = !!(this.runtime.ioDevices &&
+            this.runtime.ioDevices.video &&
+            this.runtime.ioDevices.video.mirror);
+
+        // Satu kotak terkuat (sama seperti preview ML Lab)
+        const det = list[0];
+        const box = det.box;
+        let x = box.x * STAGE_WIDTH;
+        const y = box.y * STAGE_HEIGHT;
+        const w = box.w * STAGE_WIDTH;
+        const h = box.h * STAGE_HEIGHT;
+        if (mirror) {
+            x = (1 - box.x - box.w) * STAGE_WIDTH;
+        }
+
+        const color = this._colorForClassName(det.className);
+        const conf = Math.round(Math.max(0, Math.min(100, det.confidence || 0)));
+        const label = `${det.className || 'class'} ${conf}%`;
+
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = color;
+        ctx.strokeRect(x, y, w, h);
+
+        ctx.font = 'bold 13px sans-serif';
+        const textWidth = ctx.measureText(label).width;
+        const padX = 8;
+        const tagH = 18;
+        const tagW = textWidth + padX;
+        const tagX = Math.max(0, Math.min(STAGE_WIDTH - tagW, x));
+        let tagY = y - tagH - 2;
+        if (tagY < 0) tagY = Math.min(STAGE_HEIGHT - tagH, y + 2);
+
+        ctx.fillStyle = color;
+        ctx.fillRect(tagX, tagY, tagW, tagH);
+        ctx.fillStyle = '#111111';
+        ctx.fillText(label, tagX + 4, tagY + 13);
+
+        const renderer = this.runtime.renderer;
+        renderer.updateBitmapSkin(this._boxSkinId, this._boxCanvas, 1);
+        renderer.updateDrawableVisible(this._boxDrawableId, true);
+        this._boxVisible = true;
+        this.runtime.requestRedraw();
     }
 
     _refreshBlocks () {
@@ -1605,7 +2197,11 @@ class RaceroImageClassify {
                 if (result) {
                     this.currentClass = result.className;
                     this.currentConfidence = result.confidence;
+                    if (result.detections) {
+                        this.currentDetections = result.detections;
+                    }
                 }
+                this._drawDetectionBoxes();
             } catch (e) {
                 // ignore
             } finally {

@@ -22,6 +22,7 @@ import defineDynamicBlock from '../lib/define-dynamic-block';
 import {DEFAULT_THEME, getColorsForTheme, themeMap} from '../lib/themes';
 import {injectExtensionBlockTheme, injectExtensionCategoryTheme} from '../lib/themes/blockHelpers';
 import ToolboxSearch from '../lib/toolbox-search'; // pencarian blok: kategori + overlay flyout
+import FlyoutResize from '../lib/flyout-resize'; // geser lebar palet blok
 
 import {connect} from 'react-redux';
 import {updateToolbox} from '../reducers/toolbox';
@@ -148,6 +149,14 @@ class Blocks extends React.Component {
         });
         this.toolboxSearch.attach();
 
+        // Lebar palet bisa digeser dari tepi kanan flyout.
+        this.flyoutResize = new FlyoutResize({
+            workspace: this.workspace,
+            Blockly: this.RaceroBlocks,
+            isRtl: this.props.isRtl
+        });
+        this.flyoutResize.attach();
+
         // Register buttons under new callback keys for creating variables,
         // lists, and procedures from extensions.
 
@@ -240,6 +249,10 @@ class Blocks extends React.Component {
         if (this.toolboxSearch) {
             this.toolboxSearch.dispose();
             this.toolboxSearch = null;
+        }
+        if (this.flyoutResize) {
+            this.flyoutResize.dispose();
+            this.flyoutResize = null;
         }
         this.workspace.dispose();
         clearTimeout(this.toolboxUpdateTimeout);

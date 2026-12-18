@@ -53,7 +53,11 @@ const builtinExtensions = {
     // Maze Solving MRT (tampilan kategori dulu; block menyusul)
     mazesolvingmrt: () => require('../extensions/racero_maze_solving_mrt'),
     // QR Code Scanner (kamera di PC, tidak di-compile ke board)
-    qrcode: () => require('../extensions/racero_qr_code')
+    qrcode: () => require('../extensions/racero_qr_code'),
+    // Blok MRT X (ATmega32). Bisa dihapus dari toolbox jika tidak dipakai.
+    mrtx: () => require('../extensions/racero_mrtx'),
+    // Blok Mrtxuno. Bisa dihapus dari toolbox jika tidak dipakai.
+    mrtxuno: () => require('../extensions/racero_mrtxuno')
 };
 
 /**

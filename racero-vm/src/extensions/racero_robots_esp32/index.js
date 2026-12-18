@@ -76,6 +76,12 @@ class RaceroRobotsEsp32 {
                     SPEED: {type: ArgumentType.SLIDER, defaultValue: 100},
                     DELAY: {type: ArgumentType.NUMBER, defaultValue: 1000}
                 }},
+                {opcode: 'dcMotorBothDelay', blockType: BlockType.COMMAND, text: 'dc motors M1 [DIR1] M2 [DIR2] speed [SPEED] delay [DELAY] ms', arguments: {
+                    DIR1: {type: ArgumentType.STRING, menu: 'motorDirectionMenu', defaultValue: 'forward'},
+                    DIR2: {type: ArgumentType.STRING, menu: 'motorDirectionMenu', defaultValue: 'forward'},
+                    SPEED: {type: ArgumentType.SLIDER, defaultValue: 100},
+                    DELAY: {type: ArgumentType.NUMBER, defaultValue: 1000}
+                }},
                 {opcode: 'dcMotor130', blockType: BlockType.COMMAND, text: '130 DC motor dir [DIRPIN] pwm [PWMPIN] speed [SPEED]', arguments: {
                     DIRPIN: {type: ArgumentType.NUMBER, menu: 'digitalOutputPinsMenu', defaultValue: 5},
                     PWMPIN: {type: ArgumentType.NUMBER, menu: 'pwmPinsMenu', defaultValue: 25},
@@ -241,6 +247,10 @@ class RaceroRobotsEsp32 {
                 error = new Error(
                     'Sesi Live Mode putus.\n\nBoard → Turn Live Mode Off → Turn Live Mode On, tunggu selesai, lalu green flag.'
                 );
+            } else if (/semaphore timeout|os error 121|koneksi serial timeout/i.test(raw)) {
+                error = new Error(
+                    'Koneksi USB ke board timeout.\n\nCabut-colok kabel USB, lalu Turn Live Mode Off → On, tunggu selesai, baru green flag.'
+                );
             }
             console.error('[Live]', name, payload, error);
             if (typeof window !== 'undefined' && !window.__garudabotLiveErrorShown) {
@@ -364,12 +374,12 @@ class RaceroRobotsEsp32 {
         };
         const pins = map[motor] || map.M1;
         const magnitude = Math.max(0, Math.min(100, speed));
-        const forward = direction !== 'backward';
-        // +speed selalu PWM pin1: forward → IN2 dulu; backward → IN1 dulu.
+        // Firmware expect pin tetap IN1/IN2 + speed bertanda: + maju, - mundur.
+        const signed = direction === 'backward' ? -magnitude : magnitude;
         return this._invoke('pin_motor_dual', {
-            pin1: forward ? pins.in1 : pins.in2,
-            pin2: forward ? pins.in2 : pins.in1,
-            speed: magnitude
+            pin1: pins.in1,
+            pin2: pins.in2,
+            speed: signed
         });
     }
 
@@ -393,6 +403,48 @@ class RaceroRobotsEsp32 {
                     pin2: pins.in2,
                     speed: 0
                 }).then(resolve).catch(resolve);
+            }, delayMs);
+        }));
+    }
+
+    /**
+     * Jalankan M1 + M2 bersamaan, tunggu DELAY ms, lalu stop keduanya.
+     * Cocok untuk robot 2 roda (maju barengan / belok dengan arah beda).
+     */
+    dcMotorBothDelay (args) {
+        const delayMs = Math.max(0, Math.trunc(Number(args.DELAY) || 0));
+        const speed = Math.abs(Math.trunc(Number(args.SPEED)));
+        const magnitude = Math.max(0, Math.min(100, speed));
+        const map = {
+            M1: {in1: 19, in2: 21},
+            M2: {in1: 16, in2: 17}
+        };
+        const startOne = (motor, direction) => {
+            const pins = map[motor];
+            const dir = String(direction || 'forward').trim().toLowerCase();
+            const signed = dir === 'backward' ? -magnitude : magnitude;
+            return this._invoke('pin_motor_dual', {
+                pin1: pins.in1,
+                pin2: pins.in2,
+                speed: signed
+            });
+        };
+        const stopOne = motor => {
+            const pins = map[motor];
+            return this._invoke('pin_motor_dual', {
+                pin1: pins.in1,
+                pin2: pins.in2,
+                speed: 0
+            });
+        };
+        return Promise.all([
+            startOne('M1', args.DIR1),
+            startOne('M2', args.DIR2)
+        ]).then(() => new Promise(resolve => {
+            setTimeout(() => {
+                Promise.all([stopOne('M1'), stopOne('M2')])
+                    .then(resolve)
+                    .catch(resolve);
             }, delayMs);
         }));
     }

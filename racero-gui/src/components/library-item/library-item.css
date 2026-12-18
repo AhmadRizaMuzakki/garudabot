@@ -113,9 +113,14 @@
 
 .featured-image-container {
     position: relative;
-    height: 11rem;
+    width: 100%;
+    /* Tinggi ikut lebar kartu (rasio banner 600×372) supaya fullscreen
+       tidak memotong atas/bawah seperti saat height tetap 11rem. */
+    height: auto;
+    aspect-ratio: 600 / 372;
     overflow: hidden;
     flex-shrink: 0;
+    background: $ui-white;
 }
 
 .featured-image {

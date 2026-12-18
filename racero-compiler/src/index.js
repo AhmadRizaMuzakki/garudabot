@@ -5,6 +5,8 @@ import { methods as displayMethods, handlers as displayHandlers } from "./displa
 import { methods as mrtMethods, handlers as mrtHandlers } from "./mrt-pins/index.js";
 import { methods as mazeMethods, handlers as mazeHandlers, setupEntryOpcodes as mazeSetupHats } from "./maze-solving/index.js";
 import { methods as esp32Methods, handlers as esp32Handlers, setupEntryOpcodes as esp32SetupHats } from "./esp32/index.js";
+import { methods as xunoMethods, handlers as xunoHandlers, setupEntryOpcodes as xunoSetupHats } from "./mrtxuno/index.js";
+import { methods as mrtxMethods, handlers as mrtxHandlers, setupEntryOpcodes as mrtxSetupHats } from "./mrtx/index.js";
 import { convertArduinoToPython } from "./python.js";
 
 const handlerGroups = [
@@ -14,12 +16,16 @@ const handlerGroups = [
     mrtHandlers,
     mazeHandlers,
     esp32Handlers,
+    xunoHandlers,
+    mrtxHandlers,
 ];
 
 const setupEntryOpcodes = new Set([
     ...pinsSetupHats,
     ...mazeSetupHats,
     ...esp32SetupHats,
+    ...xunoSetupHats,
+    ...mrtxSetupHats,
 ]);
 
 function bindHandlerGroups(compiler) {
@@ -43,6 +49,7 @@ export class ArduinoCompiler {
         this.globals = new Set();
         this.procedures = new Set();
         this.setups = new Set();
+        this.loopTops = new Set();
         this.loopSubstack = undefined;
         this.handlers = bindHandlerGroups(this);
     }
@@ -57,6 +64,7 @@ export class ArduinoCompiler {
         this.globals.clear();
         this.procedures.clear();
         this.setups.clear();
+        this.loopTops.clear();
         this.loopSubstack = undefined;
         this.mazeActive = false;
     }
@@ -213,7 +221,11 @@ export class ArduinoCompiler {
 
             if (setupEntryOpcodes.has(block.opcode)) {
                 // setup/loop C-shape: compile hat. Generate Program: compile stack di bawahnya.
-                if (block.opcode === "mazesolvingmrt_main") {
+                if (
+                    block.opcode === "mazesolvingmrt_main" ||
+                    block.opcode === "mrtxuno_main" ||
+                    block.opcode === "mrtx_main"
+                ) {
                     return blockId;
                 }
                 return block.next || null;
@@ -272,6 +284,7 @@ export class ArduinoCompiler {
         }
 
         void loop() {
+            ${Array.from(this.loopTops).join("\n")}
             ${loopCode}
         }
         `;
@@ -339,6 +352,8 @@ Object.assign(
     mrtMethods,
     mazeMethods,
     esp32Methods,
+    xunoMethods,
+    mrtxMethods,
 );
 
 export function generateCode(vm) {

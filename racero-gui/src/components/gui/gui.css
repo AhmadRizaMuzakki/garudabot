@@ -59,7 +59,7 @@
 
 .tab-list {
     height: $stage-menu-height;
-    width: 250px; /* Match width of the toolbox */
+    width: var(--blocks-flyout-width, 250px); /* Ikuti lebar palet blok */
     display: flex;
     align-items: flex-end;
     flex-shrink: 0;

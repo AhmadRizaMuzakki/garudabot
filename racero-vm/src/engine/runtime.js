@@ -84,6 +84,13 @@ const ArgumentTypeMap = (() => {
             fieldName: 'NUM'
         }
     };
+    map[ArgumentType.SLIDER_MRTX] = {
+        shadow: {
+            // MRT X DC motor: Range 0 - 20 (arah via menu forward/backward)
+            type: 'math_slider_mrtx',
+            fieldName: 'NUM'
+        }
+    };
     map[ArgumentType.STRING] = {
         shadow: {
             type: 'text',
@@ -1101,9 +1108,9 @@ class Runtime extends EventEmitter {
             type: extendedOpcode,
             inputsInline: true,
             category: categoryInfo.name,
-            colour: categoryInfo.color1,
-            colourSecondary: categoryInfo.color2,
-            colourTertiary: categoryInfo.color3
+            colour: blockInfo.colour || categoryInfo.color1,
+            colourSecondary: blockInfo.colourSecondary || categoryInfo.color2,
+            colourTertiary: blockInfo.colourTertiary || categoryInfo.color3
         };
         const context = {
             // TODO: store this somewhere so that we can map args appropriately after translation.
@@ -1163,7 +1170,12 @@ class Runtime extends EventEmitter {
                 blockInfo.isEdgeActivated = true;
             }
             blockJSON.outputShape = RaceroBlocksConstants.OUTPUT_SHAPE_SQUARE;
-            blockJSON.nextStatement = null; // null = available connection; undefined = terminal
+            // null = ada notch di bawah; undefined = terminal (tidak bisa nyambung next).
+            // Hat setup/loop (isTerminal) harus menutup next agar blok tidak "hilang"
+            // di luar mulut setup/loop.
+            if (!blockInfo.isTerminal) {
+                blockJSON.nextStatement = null;
+            }
             break;
         case BlockType.CONDITIONAL:
         case BlockType.LOOP:

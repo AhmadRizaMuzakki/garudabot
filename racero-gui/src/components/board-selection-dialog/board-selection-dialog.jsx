@@ -31,7 +31,7 @@ const BoardSelectionDialogComponent = props => {
                 <div className={styles.boardGrid}>
                     {props.boards.map(board => (
                         <button
-                            key={board.fqbn}
+                            key={board.name}
                             className={styles.boardCard}
                             onClick={() => props.onConnect(board)}
                         >

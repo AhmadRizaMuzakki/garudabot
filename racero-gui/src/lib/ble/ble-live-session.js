@@ -147,12 +147,13 @@ class BleLiveSession {
                     this.peripheralId = String(status.peripheralId);
                 }
                 try {
-                    await this.pingSoft(4000);
+                    await this.pingSoft(6000);
                 } catch (pingErr) {
                     // Sudah connected — jangan close+scan (Windows gagal rediscover).
                     // Retry ping lebih longgar sekali.
                     console.warn('[Live BLE] ping singkat gagal, retry…', pingErr);
-                    await this.pingSoft(8000);
+                    await delay(300);
+                    await this.pingSoft(10000);
                 }
                 this.active = true;
                 this._lastMotor = {};
@@ -219,9 +220,15 @@ class BleLiveSession {
             await this.link.writeRaw(buildLivePing(), false);
             await pingAck;
         } catch (e) {
-            const retry = this.link.waitForNotify(parseLiveAck, Math.min(timeoutMs, 4000));
-            await delay(120);
-            await this.link.writeRaw(buildLivePing(), false);
+            // BLE 4.x / Windows: WriteNR kadang tidak memicu onWrite — coba WithResponse.
+            const retryMs = Math.max(timeoutMs, 6000);
+            const retry = this.link.waitForNotify(parseLiveAck, retryMs);
+            await delay(200);
+            try {
+                await this.link.writeRaw(buildLivePing(), true);
+            } catch (writeErr) {
+                await this.link.writeRaw(buildLivePing(), false);
+            }
             await retry;
         }
     }

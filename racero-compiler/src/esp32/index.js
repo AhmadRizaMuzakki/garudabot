@@ -74,6 +74,52 @@ export const methods = {
         return `${runCode}delay(${delayMs});\nweDcMotor${port}.runPercent(0);\n`;
     },
 
+    /** Pastikan WeELF motor M1/M2 terdaftar di sketch. */
+    _ensureWeDcMotor(port) {
+        const p = port === "M2" ? "M2" : "M1";
+        this.includes.add("#include <WeELFESP32Motor.h>");
+        const ctorArgs =
+            p === "M2" ?
+                `WE_ELF_M2_IN1, WE_ELF_M2_IN2, WE_ELF_M2_REVERSE` :
+                `WE_ELF_M1_IN1, WE_ELF_M1_IN2`;
+        this.globals.add(`WeELFMotor weDcMotor${p}(${ctorArgs});\n`);
+        this.setups.add(`weDcMotor${p}.begin();\n`);
+        return p;
+    },
+
+    _weDcRunPercentLine(port, directionRaw, speed) {
+        const dirLiteral = String(directionRaw || "forward")
+            .replace(/^String\("/, "")
+            .replace(/"\)$/, "")
+            .replace(/^["']|["']$/g, "")
+            .toLowerCase();
+        if (dirLiteral === "forward" || dirLiteral === "backward") {
+            const sign = dirLiteral === "backward" ? "-" : "";
+            return `weDcMotor${port}.runPercent(${sign}abs((int)(${speed})));\n`;
+        }
+        return `weDcMotor${port}.runPercent((String(${directionRaw}).equals("backward") ? -1 : 1) * abs((int)(${speed})));\n`;
+    },
+
+    /**
+     * M1 + M2 barengan → delay → stop keduanya.
+     * Fields: DIR1, DIR2, SPEED, DELAY
+     */
+    handleRobotEsp32DcMotorBothDelay(block) {
+        const dir1 = this.getMenuValue(block, "DIR1", "forward");
+        const dir2 = this.getMenuValue(block, "DIR2", "forward");
+        const speed = this.getInput(block, "SPEED");
+        const delayMs = this.getInput(block, "DELAY");
+        this._ensureWeDcMotor("M1");
+        this._ensureWeDcMotor("M2");
+        return (
+            this._weDcRunPercentLine("M1", dir1, speed) +
+            this._weDcRunPercentLine("M2", dir2, speed) +
+            `delay(${delayMs});\n` +
+            `weDcMotorM1.runPercent(0);\n` +
+            `weDcMotorM2.runPercent(0);\n`
+        );
+    },
+
     handleRobotEsp32DcMotor130(block) {
         const dirPin = this.getInput(block, "DIRPIN");
         const pwmPin = this.getInput(block, "PWMPIN");
@@ -214,6 +260,7 @@ export const handlers = {
     robotesp32_setVarType: methods.handleRobotEsp32Noop,
     robotesp32_dcMotor: methods.handleRobotEsp32DcMotor,
     robotesp32_dcMotorDelay: methods.handleRobotEsp32DcMotorDelay,
+    robotesp32_dcMotorBothDelay: methods.handleRobotEsp32DcMotorBothDelay,
     robotesp32_dcMotor130: methods.handleRobotEsp32DcMotor130,
     robotesp32_servoPinAngle: methods.handleRobotEsp32ServoPinAngle,
     robotesp32_onboardRgbColor: methods.handleRobotEsp32OnboardRgbColor,

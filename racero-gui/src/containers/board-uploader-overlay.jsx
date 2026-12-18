@@ -1,6 +1,6 @@
 import React from 'react';
 import { connect } from 'react-redux';
-import { boards } from 'racero-boards';
+import { getBoard, resolveBoardName } from 'racero-boards';
 import BoardUploaderOverlayComponent from '../components/board-uploader-overlay/board-uploader-overlay.jsx';
 import Esp32BleLink from '../lib/ble/esp32-ble-link.js';
 import {startBleLive, stopBleLive} from '../lib/ble/ble-live-session.js';
@@ -98,12 +98,12 @@ class BoardUploaderOverlay extends React.Component {
     }
 
     /** Nama board aktif di VM. */
-    getBoardName = () => (this.props.vm && this.props.vm.runtime &&
-        this.props.vm.runtime.boardConfig && this.props.vm.runtime.boardConfig.name) || 'Arduino Uno';
+    getBoardName = () => resolveBoardName((this.props.vm && this.props.vm.runtime &&
+        this.props.vm.runtime.boardConfig && this.props.vm.runtime.boardConfig.name) || 'Arduino Uno');
 
     /** True bila board keluarga MRT/Huna lewat USB → dialog compiler + progress. */
     isMrtBoard = () => {
-        const board = boards[this.getBoardName()];
+        const board = getBoard(this.getBoardName());
         const fqbn = (board && board.fqbn) || '';
         const isBle = String(this.props.connectedDevice || '').startsWith('ble:');
         return !isBle && fqbn.startsWith(MRT_FQBN_PREFIX);
@@ -308,9 +308,12 @@ class BoardUploaderOverlay extends React.Component {
             await new Promise(res => setTimeout(res, 1200));
             if (this._cancelled) return;
 
-            const boardName = (this.props.vm.runtime.boardConfig &&
-                this.props.vm.runtime.boardConfig.name) || 'Arduino Uno';
-            const board = boards[boardName];
+            const boardName = resolveBoardName((this.props.vm.runtime.boardConfig &&
+                this.props.vm.runtime.boardConfig.name) || 'Arduino Uno');
+            if (this.props.vm.runtime.boardConfig) {
+                this.props.vm.runtime.boardConfig.name = boardName;
+            }
+            const board = getBoard(boardName);
             if (!board || !board.fqbn) {
                 throw new Error(
                     `Board "${boardName}" tidak dikenal. Pilih ulang board (mis. ESP32 Dev Module).`

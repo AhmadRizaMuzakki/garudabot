@@ -214,3 +214,31 @@ Blockly.Blocks['math_slider_motor'] = {
     });
   }
 };
+
+Blockly.Blocks['math_slider_mrtx'] = {
+  /**
+   * MRT X DC motor speed slider: Range 0 - 20.
+   * @this Blockly.Block
+   */
+  init: function() {
+    this.jsonInit({
+      "message0": "%1",
+      "args0": [
+        {
+          "type": "field_number",
+          "name": "NUM",
+          "value": 0,
+          "min": 0,
+          "max": 20,
+          "precision": 1
+        }
+      ],
+      "output": "Number",
+      "outputShape": Blockly.OUTPUT_SHAPE_ROUND,
+      "colour": Blockly.Colours.textField,
+      "colourSecondary": Blockly.Colours.textField,
+      "colourTertiary": Blockly.Colours.textField,
+      "colourQuaternary": Blockly.Colours.textField
+    });
+  }
+};

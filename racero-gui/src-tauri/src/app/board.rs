@@ -12,15 +12,18 @@ use crate::app::state::AppState;
 use crate::arduino_cli;
 use crate::ble::ota as ble_ota;
 
+/// Jumlah percobaan avrdude untuk board Uno/Mrtxuno (tiap percobaan ~6 detik).
+const AVRDUDE_UPLOAD_TRIES: u32 = 3;
+
 /// Keluarga board ATmega32 (MRT 3 / MRT X / Huna Robo v2) — platform racero:avr.
 pub(crate) fn is_avr32_family(fqbn: &str) -> bool {
     fqbn.starts_with("racero:avr:32")
 }
 
-/// Board MRT pabrik: coba bootloader MRT dulu, baru urclock.
-/// Huna (`bootloader=urclock`) kebalikannya.
+/// Hanya bila FQBN eksplisit `bootloader=mrt` — coba protokol MRT (#/MRT) dulu.
+/// Tanpa itu (seperti v1.0.1 / Huna urclock): langsung arduino-cli upload.
 fn prefers_mrt_bootloader(fqbn: &str) -> bool {
-    is_avr32_family(fqbn) && !fqbn.contains("bootloader=urclock")
+    is_avr32_family(fqbn) && fqbn.contains("bootloader=mrt")
 }
 
 pub(crate) fn is_ipv4_address(value: &str) -> bool {
@@ -181,7 +184,7 @@ pub async fn board_connect(app: AppHandle, address: String, fqbn: String, state:
         .parity(Parity::None)
         .stop_bits(StopBits::One)
         .flow_control(FlowControl::None)
-        .timeout(std::time::Duration::from_millis(1000))
+        .timeout(std::time::Duration::from_millis(2000))
         .open()
         .map_err(|e| format!("SERIALPORT: failed to open serial port {}: {}", address, e))?;
 
@@ -194,14 +197,7 @@ pub async fn board_connect(app: AppHandle, address: String, fqbn: String, state:
     std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
     port.clear(ClearBuffer::All).unwrap_or(());
 
-    let tx_connection = port.try_clone()
-        .map_err(|e| format!("SERIALPORT: failed to clone port: {}", e))?;
-
-    {
-        let mut tx = state.tx_connection.lock().unwrap();
-        *tx = Some(tx_connection);
-    }
-
+    // Satu handle saja — try_clone + baca/tulis paralel sering picu Windows error 121.
     println!("FIRMATA: initializing connection with {} ({})", address, fqbn);
     let board = Board::new(Box::new(port))
         .map_err(|e| format!("FIRMATA: initialization failed: {:?}", e))?;
@@ -250,14 +246,10 @@ pub async fn board_connect(app: AppHandle, address: String, fqbn: String, state:
 
 #[tauri::command]
 pub fn board_disconnect(state: State<'_, AppState>) -> Result<(), String> {
-    // Lepas Firmata + clone TX — kalau tx_connection tertinggal, COM tetap "busy".
+    // Lepas Firmata — kalau handle tertinggal, COM tetap "busy".
     {
         let mut connection_state = state.connection.lock().unwrap();
         *connection_state = None;
-    }
-    {
-        let mut tx = state.tx_connection.lock().unwrap();
-        *tx = None;
     }
     // Reset dedupe motor supaya connect berikutnya kirim perintah awal.
     if let Ok(mut guard) = crate::app::firmata::LAST_MOTOR.lock() {
@@ -357,6 +349,121 @@ fn list_usb_serial_candidates() -> Vec<UsbSerialCandidate> {
 }
 
 /// Windows COM10+ sering perlu prefix \\.\ agar bisa dibuka.
+/// Nama port polos (`COM17`) tanpa prefix `\\.\`. avrdude/urclock gagal membuka
+/// port berprefix ("unable to open programmer urclock").
+fn plain_port_name(port: &str) -> &str {
+    port.trim_start_matches(r"\\.\")
+}
+
+/// Hasil probe jalur serial ke board Uno/Mrtxuno setelah upload avrdude gagal.
+#[derive(Debug, PartialEq, Eq)]
+enum UnoLineProbe {
+    /// Bootloader STK500 menjawab `14 10`.
+    Bootloader,
+    /// Byte yang dikirim kembali persis (TX tersambung ke RX / kontak konektor salah).
+    Echo,
+    /// Tidak ada byte sama sekali dari board.
+    Silent,
+    /// Byte lain yang bukan jawaban STK500.
+    Unknown(Vec<u8>),
+    /// Port tidak bisa dibuka.
+    OpenError(String),
+}
+
+/// Klasifikasi byte yang diterima setelah mengirim sync STK500 (`30 20`).
+fn classify_uno_probe(sent_pairs: usize, received: &[u8]) -> UnoLineProbe {
+    if received.is_empty() {
+        return UnoLineProbe::Silent;
+    }
+    if received.windows(2).any(|w| w == [0x14, 0x10]) {
+        return UnoLineProbe::Bootloader;
+    }
+    let echo: Vec<u8> = [0x30u8, 0x20u8].repeat(sent_pairs);
+    if received.len() <= echo.len()
+        && received
+            .iter()
+            .zip(echo.iter())
+            .all(|(a, b)| a == b)
+    {
+        return UnoLineProbe::Echo;
+    }
+    UnoLineProbe::Unknown(received.iter().take(16).copied().collect())
+}
+
+/// Kirim sync STK500 beberapa kali di 115200 dan baca balasan (blocking, ~1,5 detik).
+fn probe_uno_line_blocking(port: &str) -> UnoLineProbe {
+    use std::io::{Read, Write};
+    use std::time::{Duration, Instant};
+
+    const PAIRS: usize = 10;
+    let mut sp = match serialport::new(port, 115_200)
+        .data_bits(DataBits::Eight)
+        .parity(Parity::None)
+        .stop_bits(StopBits::One)
+        .flow_control(FlowControl::None)
+        .timeout(Duration::from_millis(50))
+        .open()
+    {
+        Ok(p) => p,
+        Err(e) => return UnoLineProbe::OpenError(e.to_string()),
+    };
+    let _ = sp.write_data_terminal_ready(false);
+    let _ = sp.write_request_to_send(false);
+    let _ = sp.clear(ClearBuffer::All);
+
+    let mut received: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 64];
+    for _ in 0..PAIRS {
+        let _ = sp.write_all(&[0x30, 0x20]);
+        let _ = sp.flush();
+        let end = Instant::now() + Duration::from_millis(150);
+        while Instant::now() < end {
+            match sp.read(&mut buf) {
+                Ok(n) if n > 0 => received.extend_from_slice(&buf[..n]),
+                _ => {}
+            }
+        }
+    }
+    classify_uno_probe(PAIRS, &received)
+}
+
+/// Teks diagnosis untuk log upload Uno/Mrtxuno berdasarkan hasil probe.
+fn uno_probe_hint(probe: &UnoLineProbe, port: &str) -> String {
+    match probe {
+        UnoLineProbe::Bootloader => format!(
+            "Diagnosis: bootloader di {} MENJAWAB. Kabel dan jalur serial sehat.\n\
+             Upload gagal hanya karena waktu: tekan RESET lalu upload lagi, \
+             dan pastikan konektor download terpasang penuh.",
+            port
+        ),
+        UnoLineProbe::Echo => format!(
+            "Diagnosis: byte yang dikirim ke {} kembali persis (echo). \
+             Jalur TX downloader menempel ke RX-nya sendiri, bukan ke chip board.\n\
+             Konektor download belum duduk penuh atau urutan pin berbeda. \
+             Cabut-pasang sampai segitiga kabel sejajar dengan segitiga soket, \
+             lalu coba lagi.",
+            port
+        ),
+        UnoLineProbe::Silent => format!(
+            "Diagnosis: {} terbuka tapi chip board TIDAK mengirim satu byte pun.\n\
+             Penyebab yang mungkin: (1) kontak/urutan pin port download salah, \
+             (2) pin GND kabel tidak sampai ke GND board, (3) chip tanpa bootloader Arduino Uno \
+             115200. Tes cepat: bunyikan multimeter (continuity) dari cangkang USB downloader \
+             ke minus baterai board. Tidak bunyi = pin salah.",
+            port
+        ),
+        UnoLineProbe::Unknown(bytes) => format!(
+            "Diagnosis: ada balasan di {} tapi bukan STK500 ({:02X?}). \
+             Kemungkinan bootloader/baud lain, bukan protokol Uno.",
+            port, bytes
+        ),
+        UnoLineProbe::OpenError(e) => format!(
+            "Diagnosis: {} tidak bisa dibuka ({}). Tutup program lain yang memakai COM ini.",
+            port, e
+        ),
+    }
+}
+
 fn windows_port_path(port: &str) -> String {
     let u = port.to_ascii_uppercase();
     if let Some(num) = u.strip_prefix("COM") {
@@ -606,7 +713,7 @@ pub async fn board_compile_and_flash(
     } else {
         code
     };
-    fs::write(&sketch_file_path, sketch_code).map_err(|e| format!("Arduino CLI: {}", e))?;
+    fs::write(&sketch_file_path, &sketch_code).map_err(|e| format!("Arduino CLI: {}", e))?;
 
     let sketch_path = sketch_dir.to_str().unwrap().to_string();
 
@@ -658,6 +765,7 @@ pub async fn board_compile_and_flash(
     if is_esp32 {
         arduino_cli::append_libraries_quiet(&app, &mut compile_args);
     }
+    arduino_cli::append_mrtxuno_libraries(&app, &mut compile_args, &sketch_code);
     compile_args.push(sketch_path.clone());
 
     let compile_phase = if is_avr32_family(&fqbn) {
@@ -689,18 +797,25 @@ pub async fn board_compile_and_flash(
             let _ = board_disconnect(state);
         }
         tokio::time::sleep(std::time::Duration::from_millis(600)).await;
-        // MRT/Huna: jangan probe port. Bootloader menunggu '#' setelah port dibuka.
-        if !avr32_usb {
+        if avr32_usb {
+            // MRT/Huna: jangan probe port (bootloader peka), pakai COMn polos.
+            upload_port = plain_port_name(&upload_port).to_string();
+        } else {
             upload_port = resolve_usb_serial_port_with_retry(&app, &upload_port, 4).await?;
+            upload_port = if is_esp32 {
+                // COM10+ di Windows: esptool lebih andal dengan \\.\COM11
+                windows_port_path(&upload_port)
+            } else {
+                // Board avrdude (Uno/Mrtxuno): awalan \\.\ membuat avrdude gagal membuka port.
+                plain_port_name(&upload_port).to_string()
+            };
         }
-        // COM10+ di Windows: esptool lebih andal dengan \\.\COM11
-        upload_port = windows_port_path(&upload_port);
     }
 
-    // 3) Keluarga ATmega32 (MRT 3 / MRT X / Huna): bootloader pabrik MRT (AVR109)
-    //    dan urclock (urboot). Urutan tergantung board; yang gagal → coba yang lain.
+    // 3) Keluarga ATmega32 (MRT 3 / MRT X / Huna). Board `bootloader=mrt` memakai
+    //    protokol MRT-X (38400 + XMODEM) dan tidak jatuh ke urclock; board lain
+    //    langsung lewat arduino-cli (urclock).
     let hex_path = build_path.join(format!("{}.ino.hex", sketch_name));
-    let mut avr32_tried_mrt = false;
     if avr32_usb {
         if !hex_path.is_file() {
             mrt_boot::emit_stage(&app, "error", 0, 0, "HEX tidak ditemukan");
@@ -708,34 +823,27 @@ pub async fn board_compile_and_flash(
         }
         app.state::<arduino_cli::CompileJobState>().reset_cancel();
         if prefers_mrt_bootloader(&fqbn) {
-            avr32_tried_mrt = true;
+            // Selalu berakhir dengan return: sukses, atau error tanpa fallback urclock.
             match mrt_boot::flash_hex(&app, &upload_port, &hex_path).await {
                 Ok(mrt_boot::MrtOutcome::Flashed) => {
                     return Ok("Compilation cycle complete.".to_string());
                 }
                 Ok(mrt_boot::MrtOutcome::NoBootloader) => {
-                    let _ = app.emit(
-                        "compiler-log",
-                        "Bootloader MRT tidak menjawab — mencoba urclock...\n",
+                    mrt_boot::emit_stage(
+                        &app,
+                        "error",
+                        0,
+                        0,
+                        "MRT-X tidak menjawab. Tekan reset saat dialog.",
                     );
-                    mrt_boot::emit_stage(&app, "fallback", 0, 0, "Downloading...");
+                    return Err(
+                        "Bootloader MRT-X tidak menjawab di port ini.\n\
+                         Tutup app MRT-X resmi, pilih COM yang sama, lalu upload lagi \
+                         sambil menekan tombol reset saat diminta."
+                            .to_string(),
+                    );
                 }
-                Err(e) => {
-                    let msg = e.to_string();
-                    // Handshake / identitas gagal → jangan hard-fail; coba urclock.
-                    if msg.contains("Bootloader tidak dikenal")
-                        || msg.contains("Board menjawab")
-                        || msg.contains("tidak di-ACK")
-                    {
-                        let _ = app.emit(
-                            "compiler-log",
-                            format!("{} — mencoba urclock...\n", msg),
-                        );
-                        mrt_boot::emit_stage(&app, "fallback", 0, 0, "Downloading...");
-                    } else {
-                        return Err(msg);
-                    }
-                }
+                Err(e) => return Err(e.to_string()),
             }
         }
     }
@@ -760,22 +868,45 @@ pub async fn board_compile_and_flash(
             ),
         );
     } else if !avr32_usb {
-        let display = upload_port.trim_start_matches(r"\\.\");
         let _ = app.emit(
             "compiler-log",
-            format!("Upload ke {}...\n", display),
+            format!("Upload ke {}...\n", plain_port_name(&upload_port)),
         );
     }
 
-    if avr32_usb && !avr32_tried_mrt {
-        mrt_boot::emit_stage(&app, "wait_reset", 0, 0, "Please press reset button...");
+    if avr32_usb {
+        // Jalur urclock: tidak perlu menekan reset seperti MRT-X.
+        mrt_boot::emit_stage(&app, "downloading", 0, 0, mrt_boot::MSG_DOWNLOADING);
+        let _ = app.emit(
+            "compiler-log",
+            format!("Upload urclock ke {}...\n", plain_port_name(&upload_port)),
+        );
     }
     let upload_phase = if avr32_usb {
         arduino_cli::QuietPhase::AvrUpload
     } else {
         arduino_cli::QuietPhase::Upload
     };
-    let upload_result = run_arduino_cli_quiet(&app, upload_args, upload_phase).await;
+    // Uno/Mrtxuno lewat avrdude: tanpa auto-reset (DTR) bootloader hanya terbuka
+    // sesaat setelah tombol RESET ditekan, jadi beri beberapa kesempatan.
+    let manual_reset_tries = !(avr32_usb || is_net || is_esp32);
+    let max_tries = if manual_reset_tries { AVRDUDE_UPLOAD_TRIES } else { 1 };
+    let mut upload_result = Ok(0);
+    for attempt in 1..=max_tries {
+        if manual_reset_tries {
+            let _ = app.emit(
+                "compiler-log",
+                format!(
+                    "Percobaan {}/{}: tekan tombol RESET di board sekarang (jika tidak reset otomatis).\n",
+                    attempt, max_tries
+                ),
+            );
+        }
+        upload_result = run_arduino_cli_quiet(&app, upload_args.clone(), upload_phase).await;
+        if !matches!(upload_result, Ok(code) if code != 0) {
+            break; // sukses, atau error/dibatalkan: jangan diulang
+        }
+    }
     if avr32_usb {
         if let Err(e) = &upload_result {
             if !e.contains("dibatalkan") {
@@ -786,7 +917,9 @@ pub async fn board_compile_and_flash(
     let exit_code = upload_result?;
 
     if exit_code != 0 && avr32_usb {
-        if !avr32_tried_mrt {
+        // Huna (bootloader=urclock): setelah urclock gagal, boleh coba MRT.
+        // MRT X gaya v1.0.1: jangan fallback MRT (itu yang bikin error '#').
+        if fqbn.contains("bootloader=urclock") {
             let _ = app.emit(
                 "compiler-log",
                 "Urclock gagal — menunggu bootloader MRT (tekan tombol reset board)...\n",
@@ -801,11 +934,26 @@ pub async fn board_compile_and_flash(
             }
         }
         mrt_boot::emit_stage(&app, "error", 0, 0, "Download error");
-        return Err(
-            "Download gagal: board tidak menjawab (bootloader MRT maupun urclock).\n\
-             Cek port COM, board menyala, kabel terpasang, dan baterai."
-                .to_string(),
-        );
+        return Err(format!(
+            "Upload gagal di {} (avrdude/urclock).\n\
+             Tutup Serial Monitor, pastikan COM benar, cabut-pasang USB, lalu coba lagi.",
+            plain_port_name(&upload_port)
+        ));
+    }
+
+    // Uno/Mrtxuno lewat avrdude gagal: probe jalur serial supaya penyebabnya jelas
+    // (echo = kontak salah, diam = tidak ada UART/bootloader, balasan = hanya soal waktu).
+    let mut probe_hint = String::new();
+    if exit_code != 0 && manual_reset_tries {
+        let port_for_probe = plain_port_name(&upload_port).to_string();
+        let _ = app.emit("compiler-log", "Memeriksa jalur serial ke board...\n");
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        let probe_port = port_for_probe.clone();
+        let probe = tokio::task::spawn_blocking(move || probe_uno_line_blocking(&probe_port))
+            .await
+            .unwrap_or_else(|e| UnoLineProbe::OpenError(e.to_string()));
+        probe_hint = uno_probe_hint(&probe, &port_for_probe);
+        let _ = app.emit("compiler-log", format!("{}\n", probe_hint));
     }
 
     if exit_code != 0 {
@@ -817,21 +965,25 @@ pub async fn board_compile_and_flash(
              - Flash firmware bridge ke ESP-01 sekali via USB-TTL 3.3V"
         } else {
             "\nTips USB:\n\
+             - \"programmer is not responding\": board tidak menjawab. Pastikan saklar daya board ON, \
+kabel downloader tertancap di port download, lalu tekan tombol reset saat upload\n\
              - Cabut-colok kabel USB, lalu Board → Connect ke COM yang muncul\n\
              - Tutup Arduino IDE / Serial Monitor yang memakai port yang sama\n\
              - Untuk ESP32: tahan tombol BOOT saat upload jika perlu"
         };
-        return Err(format!("Upload gagal (exit code {}).{}", exit_code, hint));
+        let probe_block = if probe_hint.is_empty() {
+            String::new()
+        } else {
+            format!("\n{}", probe_hint)
+        };
+        return Err(format!(
+            "Upload gagal (exit code {}).{}{}",
+            exit_code, probe_block, hint
+        ));
     }
 
     if avr32_usb {
-        mrt_boot::emit_stage(
-            &app,
-            "done",
-            1,
-            1,
-            "Please reset board to run program",
-        );
+        mrt_boot::emit_stage(&app, "done", 1, 1, mrt_boot::MSG_DONE);
     }
     Ok("Compilation cycle complete.".to_string())
 }
@@ -860,7 +1012,7 @@ pub async fn board_compile_only(
     } else {
         code
     };
-    fs::write(&sketch_file_path, sketch_code).map_err(|e| format!("Arduino CLI: {}", e))?;
+    fs::write(&sketch_file_path, &sketch_code).map_err(|e| format!("Arduino CLI: {}", e))?;
 
     let sketch_path = sketch_dir.to_str().unwrap().to_string();
     let build_path = sketch_dir.join("build");
@@ -884,6 +1036,7 @@ pub async fn board_compile_only(
     if is_esp32 {
         arduino_cli::append_libraries_quiet(&app, &mut compile_args);
     }
+    arduino_cli::append_mrtxuno_libraries(&app, &mut compile_args, &sketch_code);
     compile_args.push(sketch_path);
 
     let compile_phase = if is_avr32_family(&fqbn) {
@@ -906,3 +1059,33 @@ pub async fn board_compile_only(
     Ok("Compile OK.".to_string())
 }
 
+
+#[cfg(test)]
+mod uno_probe_tests {
+    use super::{classify_uno_probe, UnoLineProbe};
+
+    #[test]
+    fn silent_when_nothing_received() {
+        assert_eq!(classify_uno_probe(10, &[]), UnoLineProbe::Silent);
+    }
+
+    #[test]
+    fn bootloader_when_stk_insync_ok() {
+        assert_eq!(classify_uno_probe(10, &[0x14, 0x10]), UnoLineProbe::Bootloader);
+    }
+
+    #[test]
+    fn echo_when_bytes_come_back() {
+        let sent: Vec<u8> = [0x30u8, 0x20u8].repeat(10);
+        assert_eq!(classify_uno_probe(10, &sent), UnoLineProbe::Echo);
+        assert_eq!(classify_uno_probe(10, &sent[..6]), UnoLineProbe::Echo);
+    }
+
+    #[test]
+    fn unknown_for_other_bytes() {
+        assert_eq!(
+            classify_uno_probe(10, &[0xFF, 0x00]),
+            UnoLineProbe::Unknown(vec![0xFF, 0x00])
+        );
+    }
+}

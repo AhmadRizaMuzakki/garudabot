@@ -224,7 +224,7 @@ void     MRT_LED(uint8_t OUTn,_Bool state);			// OUTn = OUT1 ~ OUT5; state = ON(
 void     Buzzer(_Bool state);						// state = ON(high)/OFF(low)
 void     Buzzer_Tone(uint8_t OUTPUT_PIN,uint16_t Duration,uint16_t frequency,uint16_t Duty_cycle) ; // Duration(ms) 0~500 ; frequency(Hz) 400~4000; Duty_cycle 0~100, The best value is 10 
 void     DC_Motor(uint8_t MotorNumber,int8_t Speed);	// MotorNumber = L_F_Motor/R_F_Motor/L_B_Motor/R_F_Motor,  Speed =0(Stop) or 1-10 /(-1)-(-10);
-void     Servo_Motor(uint8_t OUTn,int8_t Angle);		// OUTn = 1 ~ 6; Angle = 0 ~ 180;
+void     Servo_Motor(uint8_t OUTn,int16_t Angle);		// OUTn = OUT1 ~ OUT5; Angle = 0 ~ 180;
 void     LCD_Command(uint8_t Commands);					// Commands = Clear/Backlight_On/Backlight_Off/Display_On/Display_Off/Find_Address;
 void     LCD_display_string(unsigned char x,_Bool y,char *s);					// X =0~15; Y= Line_1/Line_2;
 void     LCD_Display_Value_Of(uint8_t Device,_Bool LCD_Line,uint8_t Inputn);	// Device = ir/cds/ultr(Ultrasonic)/analog_read ,LCD_Line = Line_1/Line_2, Inputn = IN1/IN2/IN3/IN4/IN5/None.
@@ -310,13 +310,58 @@ volatile uint8_t maze_m_speed[4] = {0, 0, 0, 0};
 volatile int maze_left_speed = 0;
 volatile int maze_right_speed = 0;
 
-ISR(TIMER2_OVF_vect) {
-    static uint8_t maze_m_cnt = 0;
-    if (maze_m_cnt < maze_m_speed[0]) PORTC |= 0x40; else PORTC &= ~0x40;
-    if (maze_m_cnt < maze_m_speed[1]) PORTC |= 0x10; else PORTC &= ~0x10;
-    if (maze_m_cnt < maze_m_speed[2]) PORTD |= 0x40; else PORTD &= ~0x40;
-    if (maze_m_cnt < maze_m_speed[3]) PORTB |= 0x10; else PORTB &= ~0x10;
-    maze_m_cnt++;
+/*
+ * Timer2 (mode CTC) memberi tick 50 us: 16 MHz / 8 prescaler, OCR2 = 99.
+ * Satu ISR melayani PWM motor DC dan PWM servo.
+ */
+#define MRT_TIMER2_OCR        99
+#define SERVO_PERIOD_TICKS    400   /* 20 ms */
+#define SERVO_MIN_TICKS       10    /* 0,5 ms = 0 derajat */
+#define SERVO_SPAN_TICKS      40    /* +2 ms  = 180 derajat */
+
+/* Servo OUT1..OUT5 ada di PB0, PB1, PB2, PD3, PD4. Mask bit i = servo OUT(i+1) aktif. */
+volatile uint8_t maze_servo_ticks[5] = {0, 0, 0, 0, 0};
+volatile uint8_t maze_servo_mask = 0;
+
+/* Set / clear satu bit port. Fungsi inline (bukan macro) agar aman dari pemformat kode. */
+static inline void servo_drive(volatile uint8_t *port, uint8_t bit, bool high) {
+    if (high) *port |= bit; else *port &= ~bit;
+}
+
+ISR(TIMER2_COMP_vect) {
+    static uint8_t motor_cnt = 0;
+    static uint16_t servo_cnt = 0;
+
+    /* PWM motor DC (L1, R1, L2, R2). */
+    if (motor_cnt < maze_m_speed[0]) PORTC |= 0x40; else PORTC &= ~0x40;
+    if (motor_cnt < maze_m_speed[1]) PORTC |= 0x10; else PORTC &= ~0x10;
+    if (motor_cnt < maze_m_speed[2]) PORTD |= 0x40; else PORTD &= ~0x40;
+    if (motor_cnt < maze_m_speed[3]) PORTB |= 0x10; else PORTB &= ~0x10;
+    motor_cnt++;
+
+    /* PWM servo, hanya jalan bila ada servo aktif. */
+    uint8_t mask = maze_servo_mask;
+    if (mask) {
+        /* Pin servo tinggi selama hitungan periode < lebar pulsa. */
+        if (mask & 0x01) servo_drive(&PORTB, 0x01, servo_cnt < maze_servo_ticks[0]);
+        if (mask & 0x02) servo_drive(&PORTB, 0x02, servo_cnt < maze_servo_ticks[1]);
+        if (mask & 0x04) servo_drive(&PORTB, 0x04, servo_cnt < maze_servo_ticks[2]);
+        if (mask & 0x08) servo_drive(&PORTD, 0x08, servo_cnt < maze_servo_ticks[3]);
+        if (mask & 0x10) servo_drive(&PORTD, 0x10, servo_cnt < maze_servo_ticks[4]);
+        if (++servo_cnt >= SERVO_PERIOD_TICKS) servo_cnt = 0;
+    }
+}
+
+/* Aktifkan Timer2 sekali saja; aman dipanggil berulang. */
+void maze_timer2_start(void) {
+    static uint8_t started = 0;
+    if (started) return;
+    started = 1;
+    TCCR2 = (1 << WGM21) | (1 << CS21);
+    OCR2 = MRT_TIMER2_OCR;
+    TCNT2 = 0;
+    TIMSK |= (1 << OCIE2);
+    sei();
 }
 
 void maze_mrt_motor_init(void) {
@@ -324,9 +369,7 @@ void maze_mrt_motor_init(void) {
     DDRD |= 0x48;
     DDRB |= 0x10;
     PORTC |= 0x07;
-    TCCR2 = (1 << CS21);
-    TIMSK |= (1 << TOIE2);
-    sei();
+    maze_timer2_start();
 }
 
 int mrt_in_pin(uint8_t Inputn) {
@@ -334,22 +377,28 @@ int mrt_in_pin(uint8_t Inputn) {
     return Inputn;
 }
 
+/*
+ * Port output -> nomor pin Arduino (core MightyCore standard).
+ * Dibaca dari libMRT_X_V3.0.a: OUT1..OUT3 = PB0..PB2, OUT4 = PD3, OUT5 = PD4,
+ * buzzer on-board = PC3. Mengembalikan -1 untuk port yang tidak dikenal.
+ */
 int mrt_out_pin(uint8_t OUTn) {
     if (OUTn == OUT1) return 0;
     if (OUTn == OUT2) return 1;
     if (OUTn == OUT3) return 2;
-    if (OUTn == OUT4) return 12;
-    if (OUTn == OUT5) return 13;
-    if (OUTn == ON_BOARD) return 5;
+    if (OUTn == OUT4) return 11;
+    if (OUTn == OUT5) return 12;
+    if (OUTn == ON_BOARD) return 19;
     return -1;
 }
 
+/* Buzzer on-board aktif LOW (ON = pin LOW); port OUT lain aktif HIGH. */
 void Digital_Write(uint8_t OUTn, _Bool state) {
     int pin = mrt_out_pin(OUTn);
-    if (pin >= 0) {
-        pinMode(pin, OUTPUT);
-        ::digitalWrite(pin, state ? HIGH : LOW);
-    }
+    if (pin < 0) return;
+    pinMode(pin, OUTPUT);
+    bool aktif_low = (OUTn == ON_BOARD);
+    ::digitalWrite(pin, (state != aktif_low) ? HIGH : LOW);
 }
 
 void MRT_LED(uint8_t OUTn, _Bool state) {
@@ -376,21 +425,21 @@ void Delay(uint8_t Unit, uint16_t Number) {
 
 void Buzzer_Tone(uint8_t OUTPUT_PIN, uint16_t Duration, uint16_t frequency, uint16_t Duty_cycle) {
     (void)Duty_cycle;
-    int pin = mrt_out_pin(OUTPUT_PIN);
-    if (pin < 0) pin = OUTPUT_PIN;
-    pinMode(pin, OUTPUT);
+    if (mrt_out_pin(OUTPUT_PIN) < 0) return;
     if (frequency == 0 || Duration == 0) {
-        ::digitalWrite(pin, LOW);
+        Digital_Write(OUTPUT_PIN, 0);
         return;
     }
+    /* Gelombang kotak: tiap setengah periode pin dibalik. */
     uint32_t setengah = (uint32_t)500000 / frequency;
     uint32_t putaran = ((uint32_t)Duration * (uint32_t)1000) / (setengah * (uint32_t)2);
     for (uint32_t i = 0; i < putaran; i++) {
-        ::digitalWrite(pin, HIGH);
+        Digital_Write(OUTPUT_PIN, 1);
         delayMicroseconds(setengah);
-        ::digitalWrite(pin, LOW);
+        Digital_Write(OUTPUT_PIN, 0);
         delayMicroseconds(setengah);
     }
+    Digital_Write(OUTPUT_PIN, 0);
 }
 
 void DC_Motor(uint8_t MotorNumber, int8_t Speed) {
@@ -432,9 +481,17 @@ _Bool IR(uint8_t Inputn, _Bool state, uint16_t value) {
     return Analog_Read(Inputn, state, value);
 }
 
-void Servo_Motor(uint8_t OUTn, int8_t Angle) {
-    (void)OUTn;
-    (void)Angle;
+/* Servo OUT1..OUT5, sudut 0..180 derajat. Pulsa dikirim terus oleh ISR Timer2. */
+void Servo_Motor(uint8_t OUTn, int16_t Angle) {
+    if (OUTn < OUT1 || OUTn > OUT5) return;
+    if (Angle < 0) Angle = 0;
+    if (Angle > 180) Angle = 180;
+    uint8_t idx = OUTn - 1;
+    pinMode(mrt_out_pin(OUTn), OUTPUT);
+    /* Lebar pulsa: 0 derajat = SERVO_MIN_TICKS, 180 derajat = MIN + SPAN (dibulatkan). */
+    maze_servo_ticks[idx] = (uint8_t)(SERVO_MIN_TICKS + ((int32_t)Angle * SERVO_SPAN_TICKS + 90) / 180);
+    maze_servo_mask |= (uint8_t)(1 << idx);
+    maze_timer2_start();
 }
 
 void Delay_ms(uint16_t milidetik) {
@@ -523,13 +580,12 @@ void mrt_tone(int outPin, float frequency, int duration) {
 }
 
 void run_servo(int outPin, int angle) {
-    Servo_Motor((uint8_t)outPin, (int8_t)angle);
+    Servo_Motor((uint8_t)outPin, (int16_t)angle);
 }
 
 void MCU_Initialization(void) {
     maze_mrt_motor_init();
-    pinMode(mrt_out_pin(ON_BOARD), OUTPUT);
-    ::digitalWrite(mrt_out_pin(ON_BOARD), LOW);
+    Digital_Write(ON_BOARD, 0);
     for (uint8_t i = IN1; i <= IN5; i++) {
         pinMode(mrt_in_pin(i), INPUT);
     }

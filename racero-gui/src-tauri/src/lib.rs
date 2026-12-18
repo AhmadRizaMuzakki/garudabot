@@ -17,7 +17,6 @@ pub fn run() {
         .manage(AppState {
             firmware_config: Mutex::new(None),
             connection: Arc::new(Mutex::new(None)),
-            tx_connection: Arc::new(Mutex::new(None)),
             detected_ports: Arc::new(Mutex::new(Vec::new())),
             display: Mutex::new(None),
             watcher_child: Mutex::new(None),

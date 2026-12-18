@@ -6,6 +6,12 @@
  */
 export default function (vm, useCatBlocks) {
     const RaceroBlocks = useCatBlocks ? require('cat-blocks') : require('racero-blocks');
+    if (RaceroBlocks.VerticalFlyout) {
+        RaceroBlocks.VerticalFlyout.prototype.DEFAULT_WIDTH = 250;
+    }
+    if (RaceroBlocks.Toolbox) {
+        RaceroBlocks.Toolbox.prototype.width = 310;
+    }
 
     // Ensure slider number shadows exist (motor speed, etc.) even if an older
     // racero-blocks bundle was cached without math_slider.
@@ -51,6 +57,30 @@ export default function (vm, useCatBlocks) {
                         value: 100,
                         min: 1,
                         max: 100,
+                        precision: 1
+                    }
+                ],
+                output: 'Number',
+                outputShape: RaceroBlocks.OUTPUT_SHAPE_ROUND,
+                colour: RaceroBlocks.Colours.textField,
+                colourSecondary: RaceroBlocks.Colours.textField,
+                colourTertiary: RaceroBlocks.Colours.textField,
+                colourQuaternary: RaceroBlocks.Colours.textField
+            });
+        }
+    };
+    // MRT X DC motor speed: Range 0 - 20
+    RaceroBlocks.Blocks.math_slider_mrtx = {
+        init: function () {
+            this.jsonInit({
+                message0: '%1',
+                args0: [
+                    {
+                        type: 'field_number',
+                        name: 'NUM',
+                        value: 0,
+                        min: 0,
+                        max: 20,
                         precision: 1
                     }
                 ],

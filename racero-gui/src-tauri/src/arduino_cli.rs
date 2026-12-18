@@ -633,6 +633,39 @@ pub(crate) fn append_libraries_quiet(app: &AppHandle, args: &mut Vec<String>) {
     append_libraries_with_log(app, args, false);
 }
 
+fn mrtxuno_libraries_dir(app: &AppHandle) -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("mrtxuno-libraries"));
+    if let Ok(res) = app.path().resource_dir() {
+        candidates.push(res.join("mrtxuno-libraries"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("mrtxuno-libraries"));
+            candidates.push(dir.join("src-tauri/mrtxuno-libraries"));
+        }
+    }
+    candidates.push(PathBuf::from("mrtxuno-libraries"));
+    candidates.into_iter().find(|p| p.is_dir())
+}
+
+/// Library AVR MRTFriends untuk sketch Mrtxuno.
+/// Folder ini tidak berisi Servo.h, jadi Servo core AVR tetap dipakai.
+pub(crate) fn append_mrtxuno_libraries(app: &AppHandle, args: &mut Vec<String>, sketch: &str) {
+    if !sketch.contains("MRT_Friends") {
+        return;
+    }
+    if let Some(dir) = mrtxuno_libraries_dir(app) {
+        let cli_path = path_for_cli(&dir);
+        let _ = app.emit(
+            "compiler-log",
+            format!("Mrtxuno libraries: {}\n", cli_path),
+        );
+        args.push("--libraries".to_string());
+        args.push(cli_path);
+    }
+}
+
 fn append_libraries_with_log(app: &AppHandle, args: &mut Vec<String>, log_path: bool) {
     if let Some(dir) = libraries_dir_for_cli(app) {
         let cli_path = path_for_cli(&dir);

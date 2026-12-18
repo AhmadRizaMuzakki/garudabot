@@ -4,7 +4,8 @@ const BlockType = require('../../extension-support/block-type');
 const {
     boards,
     PinCapability,
-    getBoardPinsMenu
+    getBoardPinsMenu,
+    resolveBoardName
 } = require('racero-boards');
 
 const formatMessage = require('format-message');
@@ -44,15 +45,16 @@ class RaceroPins {
 
         if (this.forcedBoardName) {
             this.boardName = this.forcedBoardName;
-            // Jangan timpa boardConfig kalau user sudah pilih board ESP32 lain
-            // (mis. ELF ESP32 Motor) — hanya set default saat belum ada.
+            // Jangan timpa boardConfig kalau user sudah pilih board ESP32 lain.
+            // Hanya set default saat belum ada.
             if (!this.runtime.boardConfig) {
                 this.runtime.boardConfig = {name: this.boardName};
             } else if (!/esp32/i.test(this.runtime.boardConfig.name || '')) {
                 this.runtime.boardConfig.name = this.boardName;
             }
         } else if (this.runtime.boardConfig && this.runtime.boardConfig.name) {
-            this.boardName = this.runtime.boardConfig.name;
+            this.boardName = resolveBoardName(this.runtime.boardConfig.name);
+            this.runtime.boardConfig.name = this.boardName;
         } else {
             this.boardName = "Arduino Uno";
             this.runtime.boardConfig = {
@@ -76,6 +78,7 @@ class RaceroPins {
      */
     changeBoard(boardName) {
         if (this.forcedBoardName) return;
+        boardName = resolveBoardName(boardName);
         if (this.boardName === boardName) return;
         this.boardName = boardName;
         this.runtime.boardConfig.name = boardName;
@@ -353,6 +356,10 @@ class RaceroPins {
                 /board is not connected/i.test(error.message)) {
                 error = new Error(
                     'Sesi Live Mode putus.\n\nTurn Live Mode Off → On lagi, tunggu selesai, lalu green flag.'
+                );
+            } else if (/semaphore timeout|os error 121|koneksi serial timeout/i.test(error.message)) {
+                error = new Error(
+                    'Koneksi USB ke board timeout.\n\nCabut-colok kabel USB, lalu Turn Live Mode Off → On, tunggu selesai, baru green flag.'
                 );
             }
             console.error('[Live]', name, payload, error);

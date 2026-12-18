@@ -20,6 +20,7 @@ const VariableUtil = require('../util/variable-util');
 const {loadCostume} = require('../import/load-costume.js');
 const {loadSound} = require('../import/load-sound.js');
 const {deserializeCostume, deserializeSound} = require('./deserialize-assets.js');
+const {resolveBoardName} = require('racero-boards');
 
 const hasOwnProperty = Object.prototype.hasOwnProperty;
 
@@ -1269,10 +1270,11 @@ const deserialize = function (json, runtime, zip, isSingleSprite) {
     }
 
     if (json.board) {
+        const boardName = resolveBoardName(json.board);
         if (!runtime.boardConfig) {
-            runtime.boardConfig = {name: json.board};
+            runtime.boardConfig = {name: boardName};
         } else {
-            runtime.boardConfig.name = json.board;
+            runtime.boardConfig.name = boardName;
         }
     }
 

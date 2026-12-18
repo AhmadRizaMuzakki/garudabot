@@ -1,24 +1,18 @@
-//! Uploader bootloader pabrik MRT 3 / MY ROBOT TIME (MaroRobotTech).
+//! Uploader board MRT X (ATmega32 pabrik).
 //!
-//! Hasil reverse engineering `MY ROBOT TIME.exe` (frm_download.DownloadProgram):
-//! protokol AVR109/butterfly yang disederhanakan, 115200 8N1 tanpa handshake.
+//! Protokol mengikuti MRT-X v1.4 (`MRT-X.exe`, form `frm_Download`):
+//! 1. Serial **38400** 8N1, RTS on, DTR off.
+//! 2. User menekan reset; PC mengirim kunci 14-byte berulang sampai board
+//!    menjawab `'C'` (XMODEM-CRC).
+//! 3. Image dikirim lewat **XMODEM** paket 128-byte + CRC16 (poly 0x1021).
 //!
-//! 1. Kirim `#` tiap 100 ms sampai board (setelah user tekan reset) menjawab
-//!    `MRT\r`, `SRC\r`, atau `?`.
-//! 2. `ESC S`  → identitas bootloader, harus diawali `SB01MRT` atau `SRCBOOT`.
-//! 3. `V`      → versi (diabaikan).
-//! 4. `T t`    → pilih device, balasan `\r`.
-//! 5. `b`      → dukungan blok, balasan `Y hi lo` (ukuran blok, biasanya 128).
-//! 6. `e`      → hapus chip, balasan `\r`.
-//! 7. `A 0 0`  → alamat 0, balasan `\r`.
-//! 8. Berulang: `B hi lo F <data>` per blok, balasan `\r` tiap blok.
-//! 9. Tutup port; user menekan reset lagi untuk menjalankan program.
-//!
-//! Data flash = isi Intel HEX yang diratakan dari alamat 0 (celah diisi 0).
+//! Di Windows pengiriman dilakukan skrip PowerShell (`System.IO.Ports`, stack
+//! yang sama dengan MRT-X.exe). Jalur native Rust dipakai sebagai cadangan.
 
 use std::fs;
-use std::io::{Read, Write};
-use std::path::Path;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,6 +24,32 @@ use crate::arduino_cli::CompileJobState;
 
 /// Nama event Tauri untuk dialog Download bergaya MRT di frontend.
 pub const EVENT_NAME: &str = "mrt-download";
+
+/// Teks yang tampil di dialog Download (dipakai juga oleh `board.rs`).
+pub const MSG_WAIT_RESET: &str = "Please press reset button...";
+pub const MSG_DOWNLOADING: &str = "Downloading...";
+pub const MSG_DONE: &str = "Please reset board to run program";
+
+/// Pesan error bawaan bila skrip gagal tanpa menyebut alasan.
+const DEFAULT_UPLOAD_ERROR: &str = "MRT-X upload gagal.";
+
+/// Kunci unduh MRT-X v1.4 (`frm_Download.key`).
+const MRTX_DOWNLOAD_KEY: [u8; 14] = [
+    0x12, 0x0F, 0x02, 0x0F, 0x14, 0x09, 0x03, 0x13, 0x1F, 0x0D, 0x12, 0x14, 0x1F, 0x18,
+];
+
+/// Baud rate bootloader MRT-X.
+const MRTX_BAUD: u32 = 38_400;
+
+/// Batas tunggu 'C' dari board, dalam putaran 100 ms (~45 detik).
+const SYNC_MAX_ROUNDS: u32 = 450;
+
+/// Byte kontrol XMODEM.
+const SOH: u8 = 0x01;
+const EOT: u8 = 0x04;
+const ACK: u8 = 0x06;
+const CAN: u8 = 0x18;
+const XMODEM_BLOCK: usize = 128;
 
 #[derive(Serialize, Clone)]
 pub struct MrtDownloadEvent {
@@ -52,11 +72,16 @@ pub fn emit_stage(app: &AppHandle, stage: &'static str, progress: u32, total: u3
     );
 }
 
+/// Kirim satu baris ke log kompilasi di UI.
+fn log(app: &AppHandle, text: &str) {
+    let _ = app.emit("compiler-log", format!("{}\n", text));
+}
+
 /// Hasil percobaan upload lewat bootloader MRT.
 pub enum MrtOutcome {
     /// Program masuk ke board.
     Flashed,
-    /// Tidak ada bootloader MRT yang menjawab `#` dalam batas waktu.
+    /// Board tidak mengirim 'C' dalam batas waktu (reset tidak ditekan, COM salah, dsb.).
     NoBootloader,
 }
 
@@ -78,7 +103,11 @@ impl std::fmt::Display for MrtError {
     }
 }
 
-/// Ratakan Intel HEX menjadi byte array dari alamat 0 (sama seperti LoadHexFile di MRT).
+// ---------------------------------------------------------------------------
+// Parsing HEX
+// ---------------------------------------------------------------------------
+
+/// Ratakan Intel HEX menjadi byte array dari alamat 0 (cadangan bila format MRT-X gagal).
 pub fn parse_intel_hex(text: &str) -> Result<Vec<u8>, String> {
     let mut image: Vec<u8> = Vec::new();
     let mut upper: u32 = 0;
@@ -146,19 +175,77 @@ pub fn parse_intel_hex(text: &str) -> Result<Vec<u8>, String> {
     Ok(image)
 }
 
-fn open_port(port: &str) -> Result<Box<dyn SerialPort>, String> {
+/// HEX ala MRT-X.exe: gabungkan payload data tiap record, abaikan alamat.
+fn parse_mrtx_hex_concat(text: &str) -> Result<Vec<u8>, String> {
+    let mut hex = String::new();
+    for (line_no, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if !line.starts_with(':') {
+            return Err(format!("baris {} tidak diawali ':'", line_no + 1));
+        }
+        // Record end-of-file (`:00000001FF`).
+        if line.len() >= 9 && &line[1..9] == "00000001" {
+            break;
+        }
+        if line.len() < 11 {
+            continue;
+        }
+        // Buang ":LLAAAATT" di depan dan checksum di belakang.
+        hex.push_str(&line[9..line.len() - 2]);
+    }
+    if hex.is_empty() || hex.len() % 2 != 0 {
+        return Err("HEX MRT-X kosong/invalid".into());
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| {
+            u8::from_str_radix(&hex[i..i + 2], 16)
+                .map_err(|_| format!("HEX tidak valid di offset {}", i))
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Serial port & XMODEM (jalur native)
+// ---------------------------------------------------------------------------
+
+fn open_port(port: &str, baud: u32) -> Result<Box<dyn SerialPort>, String> {
     let name = port.trim_start_matches(r"\\.\").to_string();
-    serialport::new(&name, 115_200)
+    // Samakan dengan .NET SerialPort: DTR off, RTS on setelah open.
+    let mut sp = serialport::new(&name, baud)
         .data_bits(DataBits::Eight)
         .parity(Parity::None)
         .stop_bits(StopBits::One)
         .flow_control(FlowControl::None)
-        .timeout(Duration::from_millis(100))
+        .dtr_on_open(false)
+        .timeout(Duration::from_millis(500))
         .open()
-        .map_err(|e| format!("Port {} tidak bisa dibuka: {}", name, e))
+        .map_err(|e| format!("Port {} tidak bisa dibuka: {}", name, e))?;
+    let _ = sp.write_request_to_send(true);
+    let _ = sp.write_data_terminal_ready(false);
+    Ok(sp)
 }
 
-/// Baca semua byte yang tersedia (non-blocking).
+/// CRC16 XMODEM (poly 0x1021) — sama dengan `frm_Download.calcrc`.
+fn xmodem_crc(data: &[u8]) -> u16 {
+    let mut crc: u16 = 0;
+    for &b in data {
+        crc ^= u16::from(b) << 8;
+        for _ in 0..8 {
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
+        }
+    }
+    crc
+}
+
+/// Baca semua byte yang tersedia tanpa menunggu.
 fn read_available(port: &mut Box<dyn SerialPort>) -> Vec<u8> {
     let n = port.bytes_to_read().unwrap_or(0) as usize;
     if n == 0 {
@@ -174,7 +261,7 @@ fn read_available(port: &mut Box<dyn SerialPort>) -> Vec<u8> {
     }
 }
 
-/// Kumpulkan balasan sampai `min_len` terpenuhi atau idle/timeout.
+/// Kumpulkan balasan sampai `min_len` byte terpenuhi (dan RX diam 30 ms) atau timeout.
 fn read_reply(port: &mut Box<dyn SerialPort>, min_len: usize, timeout: Duration) -> Vec<u8> {
     let start = Instant::now();
     let mut out: Vec<u8> = Vec::new();
@@ -202,24 +289,6 @@ fn send(port: &mut Box<dyn SerialPort>, bytes: &[u8]) -> Result<(), MrtError> {
         .map_err(|e| MrtError::Comm(format!("Gagal kirim ke board: {}", e)))
 }
 
-fn expect_cr(
-    port: &mut Box<dyn SerialPort>,
-    cmd: &[u8],
-    label: &str,
-    timeout: Duration,
-) -> Result<(), MrtError> {
-    send(port, cmd)?;
-    let reply = read_reply(port, 1, timeout);
-    if reply.first() == Some(&b'\r') {
-        Ok(())
-    } else {
-        Err(MrtError::Comm(format!(
-            "Board tidak menjawab perintah {} (balasan: {:?}).",
-            label, reply
-        )))
-    }
-}
-
 fn check_cancel(job: &CompileJobState) -> Result<(), MrtError> {
     if job.is_cancelled() {
         Err(MrtError::Cancelled)
@@ -228,183 +297,308 @@ fn check_cancel(job: &CompileJobState) -> Result<(), MrtError> {
     }
 }
 
-/// Jumlah maksimal pengiriman `#` (MY ROBOT TIME: 100 putaran × 100 ms ≈ 10 detik).
-const MAX_SYNC_TRIES: u32 = 100;
-
-/// Hasil tahap sinkronisasi `#`.
-enum SyncReply {
-    /// `MRT\r`, `SRC\r`, atau `?` — bootloader MRT siap.
-    Bootloader,
-    /// 100 kali `#` tanpa satu byte pun kembali.
-    Silent,
-    /// Ada byte, tetapi bukan balasan bootloader (program user masih jalan, dsb.).
-    Unknown(Vec<u8>),
-}
-
-/// Tahap 1 — sama persis dengan DownloadProgram:
-/// kirim `#` hanya bila buffer kosong, tidur 100 ms, cek balasan.
-/// Diterima hanya tepat `MRT\r` (4 byte), `SRC\r` (4 byte), atau `?` (1 byte).
-fn sync_bootloader(
+/// Sinkronisasi MRT-X, sama dengan `frm_Download`:
+/// RX kosong -> kirim kunci lalu tunggu 100 ms; ada data -> baca 1 byte, `'C'` = siap.
+fn sync_mrtx_xmodem(
     port: &mut Box<dyn SerialPort>,
     job: &CompileJobState,
-) -> Result<SyncReply, MrtError> {
-    for _ in 0..MAX_SYNC_TRIES {
+) -> Result<bool, MrtError> {
+    for _ in 0..SYNC_MAX_ROUNDS {
         check_cancel(job)?;
         if port.bytes_to_read().unwrap_or(0) == 0 {
-            send(port, b"#")?;
-        }
-        thread::sleep(Duration::from_millis(100));
-        if port.bytes_to_read().unwrap_or(0) == 0 {
+            send(port, &MRTX_DOWNLOAD_KEY)?;
+            thread::sleep(Duration::from_millis(100));
             continue;
         }
-        // Beri sedikit waktu agar "MRT\r" lengkap bila datang terpisah.
-        let reply = read_reply(port, 4, Duration::from_millis(100));
-        let ok = matches!(reply.as_slice(), b"MRT\r" | b"SRC\r" | b"?");
-        return Ok(if ok {
-            SyncReply::Bootloader
-        } else {
-            SyncReply::Unknown(reply)
-        });
+        let mut one = [0u8; 1];
+        match port.read(&mut one) {
+            Ok(1) if one[0] == b'C' => return Ok(true),
+            Ok(_) => {}
+            Err(_) => thread::sleep(Duration::from_millis(10)),
+        }
     }
-    Ok(SyncReply::Silent)
+    Ok(false)
 }
 
-fn flash_blocking(app: &AppHandle, port_name: &str, image: &[u8]) -> Result<MrtOutcome, MrtError> {
+/// Susun satu paket XMODEM-CRC: SOH | blok | ~blok | 128 data | CRC hi | CRC lo.
+fn build_xmodem_packet(block_no: u8, data: &[u8]) -> Vec<u8> {
+    let crc = xmodem_crc(data);
+    let mut packet = Vec::with_capacity(3 + data.len() + 2);
+    packet.push(SOH);
+    packet.push(block_no);
+    packet.push(!block_no);
+    packet.extend_from_slice(data);
+    packet.push((crc >> 8) as u8);
+    packet.push((crc & 0xFF) as u8);
+    packet
+}
+
+/// Kirim image via XMODEM-CRC 128-byte. Blok terakhir dilengkapi nol.
+fn xmodem_send(
+    app: &AppHandle,
+    port: &mut Box<dyn SerialPort>,
+    job: &CompileJobState,
+    image: &[u8],
+) -> Result<(), MrtError> {
+    let total = ((image.len() + XMODEM_BLOCK - 1) / XMODEM_BLOCK).max(1) as u32;
+    emit_stage(app, "downloading", 0, total, MSG_DOWNLOADING);
+
+    for (idx, chunk) in image.chunks(XMODEM_BLOCK).enumerate() {
+        check_cancel(job)?;
+        // Nomor blok mulai dari 1 dan berputar di 255 -> 0.
+        let block_no = (idx as u8).wrapping_add(1);
+
+        let mut data = vec![0u8; XMODEM_BLOCK];
+        data[..chunk.len()].copy_from_slice(chunk);
+        let packet = build_xmodem_packet(block_no, &data);
+
+        let mut acked = false;
+        for _ in 0..10 {
+            send(port, &packet)?;
+            let reply = read_reply(port, 1, Duration::from_millis(1500));
+            match reply.first().copied() {
+                Some(ACK) => {
+                    acked = true;
+                    break;
+                }
+                Some(CAN) => {
+                    return Err(MrtError::Comm(
+                        "Board membatalkan XMODEM (CAN). Coba reset lagi.".into(),
+                    ));
+                }
+                // NAK atau balasan lain: kirim ulang paket yang sama.
+                _ => {}
+            }
+        }
+        if !acked {
+            return Err(MrtError::Comm(format!(
+                "XMODEM blok {} tidak di-ACK.",
+                block_no
+            )));
+        }
+        emit_stage(app, "downloading", idx as u32 + 1, total, MSG_DOWNLOADING);
+    }
+
+    // Akhiri transfer dengan EOT.
+    for _ in 0..10 {
+        send(port, &[EOT])?;
+        let reply = read_reply(port, 1, Duration::from_millis(1500));
+        if reply.first() == Some(&ACK) {
+            return Ok(());
+        }
+    }
+    Err(MrtError::Comm(
+        "XMODEM selesai tetapi EOT tidak di-ACK.".into(),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Jalur Windows: skrip PowerShell (System.IO.Ports)
+// ---------------------------------------------------------------------------
+
+/// Lokasi skrip uploader: folder proyek (dev) atau resource aplikasi (rilis).
+fn resolve_mrtx_script(app: &AppHandle) -> Option<PathBuf> {
+    let mut candidates =
+        vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/mrtx_xmodem_upload.ps1")];
+    if let Ok(res) = app.path().resource_dir() {
+        candidates.push(res.join("scripts/mrtx_xmodem_upload.ps1"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Wajib Windows PowerShell 5.1 (.NET Framework + System.IO.Ports).
+/// `powershell` di PATH bisa jadi pwsh 7 yang tidak punya assembly itu.
+#[cfg(target_os = "windows")]
+fn windows_powershell() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(|root| {
+            PathBuf::from(root)
+                .join("System32")
+                .join("WindowsPowerShell")
+                .join("v1.0")
+                .join("powershell.exe")
+        })
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from("powershell.exe"))
+}
+
+/// Terjemahkan satu baris output skrip (`STAGE` / `PROGRESS` / `ERROR`) menjadi event UI.
+#[cfg(target_os = "windows")]
+fn handle_script_line(app: &AppHandle, line: &str, last_err: &mut String) {
+    if let Some(stage) = line.strip_prefix("STAGE ") {
+        match stage {
+            "wait_reset" => emit_stage(app, "wait_reset", 0, 0, MSG_WAIT_RESET),
+            "downloading" => emit_stage(app, "downloading", 0, 0, MSG_DOWNLOADING),
+            "done" => emit_stage(app, "done", 1, 1, MSG_DONE),
+            // Detail error datang lewat baris `ERROR`.
+            "error" => {}
+            other => log(app, other),
+        }
+    } else if let Some(progress) = line.strip_prefix("PROGRESS ") {
+        let mut parts = progress.split_whitespace();
+        let current: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        let total: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+        emit_stage(app, "downloading", current, total, MSG_DOWNLOADING);
+    } else if let Some(msg) = line.strip_prefix("ERROR ") {
+        *last_err = msg.to_string();
+        log(app, msg);
+    } else {
+        log(app, line);
+    }
+}
+
+/// Upload lewat skrip PowerShell. `Ok(None)` bila skrip tidak tersedia.
+#[cfg(target_os = "windows")]
+fn flash_via_dotnet_ports(
+    app: &AppHandle,
+    port_name: &str,
+    hex_path: &Path,
+    job: &CompileJobState,
+) -> Result<Option<MrtOutcome>, MrtError> {
+    let Some(script) = resolve_mrtx_script(app) else {
+        return Ok(None);
+    };
+    emit_stage(app, "wait_reset", 0, 0, MSG_WAIT_RESET);
+    log(app, &format!("MRT-X download via System.IO.Ports ({})...", port_name));
+
+    let mut child = Command::new(windows_powershell())
+        .args([
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            script.to_str().unwrap_or_default(),
+            "-Port",
+            port_name,
+            "-HexPath",
+            &hex_path.to_string_lossy(),
+            "-TimeoutSec",
+            "45",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| MrtError::Comm(format!("Gagal jalankan uploader MRT-X: {}", e)))?;
+
+    // stderr dibaca di thread terpisah agar pipa tidak penuh dan menahan skrip.
+    let stderr_reader = child.stderr.take().map(|err| {
+        thread::spawn(move || {
+            BufReader::new(err)
+                .lines()
+                .map_while(Result::ok)
+                .map(|l| l.trim().to_string())
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    });
+
+    let mut last_err = String::from(DEFAULT_UPLOAD_ERROR);
+    let mut cancelled = false;
+    if let Some(out) = child.stdout.take() {
+        for line in BufReader::new(out).lines().map_while(Result::ok) {
+            if job.is_cancelled() {
+                cancelled = true;
+                let _ = child.kill();
+                break;
+            }
+            let line = line.trim();
+            if !line.is_empty() {
+                handle_script_line(app, line, &mut last_err);
+            }
+        }
+    }
+
+    let status = child
+        .wait()
+        .map_err(|e| MrtError::Comm(format!("Uploader MRT-X crash: {}", e)))?;
+
+    // Pesan stderr dipakai sebagai alasan gagal bila skrip tidak memberi `ERROR`.
+    let stderr_text = stderr_reader
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    if !stderr_text.is_empty() {
+        log(app, &stderr_text);
+        if last_err == DEFAULT_UPLOAD_ERROR {
+            last_err = stderr_text;
+        }
+    }
+
+    if cancelled || job.is_cancelled() {
+        return Err(MrtError::Cancelled);
+    }
+    match status.code() {
+        Some(0) => Ok(Some(MrtOutcome::Flashed)),
+        // Kode 2 = skrip tidak menerima 'C' dari board.
+        Some(2) => Ok(Some(MrtOutcome::NoBootloader)),
+        _ => Err(MrtError::Comm(last_err)),
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn flash_via_dotnet_ports(
+    _app: &AppHandle,
+    _port_name: &str,
+    _hex_path: &Path,
+    _job: &CompileJobState,
+) -> Result<Option<MrtOutcome>, MrtError> {
+    Ok(None)
+}
+
+// ---------------------------------------------------------------------------
+// Titik masuk
+// ---------------------------------------------------------------------------
+
+fn flash_blocking(
+    app: &AppHandle,
+    port_name: &str,
+    hex_path: &Path,
+    image: &[u8],
+) -> Result<MrtOutcome, MrtError> {
     let job = app.state::<CompileJobState>();
 
-    // Seperti aplikasi asli: 115200 8N1, tanpa handshake, tanpa menyentuh DTR/RTS,
-    // lalu diam 300 ms sebelum mulai mengirim '#'.
-    let mut port = open_port(port_name).map_err(MrtError::Comm)?;
-    thread::sleep(Duration::from_millis(300));
-
-    emit_stage(app, "wait_reset", 0, 0, "Please press reset button...");
-    match sync_bootloader(&mut port, &job)? {
-        SyncReply::Bootloader => {}
-        SyncReply::Silent => return Ok(MrtOutcome::NoBootloader),
-        SyncReply::Unknown(bytes) => {
-            return Err(MrtError::Comm(format!(
-                "Board menjawab '#' dengan {:?} ({} byte), bukan MRT/SRC/?. \
-                 Tekan reset board saat dialog menunggu.",
-                String::from_utf8_lossy(&bytes),
-                bytes.len()
-            )));
-        }
+    // Windows: System.IO.Ports (sama stack dengan MRT-X.exe).
+    if let Some(outcome) = flash_via_dotnet_ports(app, port_name, hex_path, &job)? {
+        return Ok(outcome);
     }
 
-    emit_stage(app, "downloading", 0, 0, "Downloading...");
+    // Cadangan native: 38400 + kunci + XMODEM-CRC.
+    let mut port = open_port(port_name, MRTX_BAUD).map_err(MrtError::Comm)?;
     thread::sleep(Duration::from_millis(100));
 
-    // ESC S → identitas bootloader.
-    send(&mut port, &[0x1B, b'S'])?;
-    let ident = read_reply(&mut port, 7, Duration::from_millis(600));
-    let ident_text = String::from_utf8_lossy(&ident).to_string();
-    if !(ident_text.starts_with("SB01MRT") || ident_text.starts_with("SRCBOOT")) {
-        // Balasan kosong / asing: bukan MRT bootloader (atau sudah timeout).
-        // Kembalikan NoBootloader supaya pemanggil bisa fallback ke urclock.
-        emit_stage(
-            app,
-            "fallback",
-            0,
-            0,
-            &format!("Bootloader MRT tidak dikenali (balasan: {:?})", ident_text),
-        );
+    emit_stage(app, "wait_reset", 0, 0, MSG_WAIT_RESET);
+    if !sync_mrtx_xmodem(&mut port, &job)? {
         return Ok(MrtOutcome::NoBootloader);
     }
-    check_cancel(&job)?;
 
-    // V → versi, diabaikan.
-    thread::sleep(Duration::from_millis(100));
-    send(&mut port, b"V")?;
-    let _ = read_reply(&mut port, 2, Duration::from_millis(400));
-
-    // T t → pilih device. Balasan kosong biasanya byte yang telat, jadi
-    // buffer dikosongkan dulu dan perintah diulang sekali.
-    thread::sleep(Duration::from_millis(150));
-    let _ = port.clear(ClearBuffer::Input);
-    if expect_cr(&mut port, b"Tt", "T", Duration::from_millis(1500)).is_err() {
-        thread::sleep(Duration::from_millis(100));
-        let _ = port.clear(ClearBuffer::Input);
-        expect_cr(&mut port, b"Tt", "T", Duration::from_millis(1500))?;
-    }
-    check_cancel(&job)?;
-
-    // b → ukuran blok.
-    thread::sleep(Duration::from_millis(100));
-    send(&mut port, b"b")?;
-    let b = read_reply(&mut port, 3, Duration::from_millis(600));
-    if b.len() < 3 || b[0] != b'Y' {
-        return Err(MrtError::Comm(format!(
-            "Board tidak mendukung mode blok (balasan: {:?}).",
-            b
-        )));
-    }
-    let block = ((b[1] as usize) << 8) | b[2] as usize;
-    if block == 0 || block > 1024 {
-        return Err(MrtError::Comm(format!("Ukuran blok tidak valid: {}", block)));
-    }
-
-    // e → hapus chip (bisa agak lama).
-    thread::sleep(Duration::from_millis(100));
-    expect_cr(&mut port, b"e", "erase", Duration::from_secs(8))?;
-    check_cancel(&job)?;
-
-    // A 0 0 → alamat awal.
-    thread::sleep(Duration::from_millis(200));
-    expect_cr(&mut port, &[b'A', 0, 0], "address", Duration::from_millis(800))?;
-
-    // Kirim blok — sama dengan SendHexCode: `B hi lo F data`, tidur 100 ms,
-    // byte pertama balasan harus '\r'. Pembagian image.chunks(block) identik
-    // dengan hitungan asli (blok penuh = floor((len-1)/block), sisanya terakhir).
-    // Balasan blok terakhir dibaca tetapi tidak dicek (persis aplikasi asli).
-    let total = ((image.len() + block - 1) / block) as u32;
-    emit_stage(app, "downloading", 0, total, "Downloading...");
-    let mut packet: Vec<u8> = Vec::with_capacity(block + 4);
-    for (idx, chunk) in image.chunks(block).enumerate() {
-        check_cancel(&job)?;
-        let is_last = idx as u32 + 1 == total;
-        packet.clear();
-        packet.push(b'B');
-        packet.push((chunk.len() >> 8) as u8);
-        packet.push((chunk.len() & 0xFF) as u8);
-        packet.push(b'F');
-        packet.extend_from_slice(chunk);
-        send(&mut port, &packet)?;
-        thread::sleep(Duration::from_millis(100));
-        let reply = read_reply(&mut port, 1, Duration::from_secs(3));
-        if !is_last && reply.first() != Some(&b'\r') {
-            return Err(MrtError::Comm(format!(
-                "Blok {}/{} tidak di-ACK board (balasan: {:?}).",
-                idx + 1,
-                total,
-                reply
-            )));
-        }
-        emit_stage(app, "downloading", idx as u32 + 1, total, "Downloading...");
-    }
-
+    emit_stage(app, "downloading", 0, 0, MSG_DOWNLOADING);
+    xmodem_send(app, &mut port, &job, image)?;
     let _ = port.clear(ClearBuffer::All);
-    drop(port);
-    emit_stage(app, "done", total, total, "Please reset board to run program");
+    emit_stage(app, "done", 1, 1, MSG_DONE);
     Ok(MrtOutcome::Flashed)
 }
 
-/// Upload `hex_path` ke board MRT di `port`.
-/// Menunggu user menekan reset selama 100 × 100 ms (seperti MY ROBOT TIME).
+/// Upload `hex_path` ke board MRT X di `port`.
 pub async fn flash_hex(app: &AppHandle, port: &str, hex_path: &Path) -> Result<MrtOutcome, MrtError> {
     let text = fs::read_to_string(hex_path)
         .map_err(|e| MrtError::Hex(format!("{}: {}", hex_path.display(), e)))?;
-    let image = parse_intel_hex(&text).map_err(MrtError::Hex)?;
+    // Image XMODEM = gabungan data record seperti MRT-X.exe (bukan flat per alamat).
+    let image = parse_mrtx_hex_concat(&text)
+        .or_else(|_| parse_intel_hex(&text))
+        .map_err(MrtError::Hex)?;
 
-    let app2 = app.clone();
+    let app_handle = app.clone();
+    let task_app = app.clone();
     let port = port.to_string();
-    let result = tokio::task::spawn_blocking(move || flash_blocking(&app2, &port, &image))
+    let hex_path = hex_path.to_path_buf();
+    let result = tokio::task::spawn_blocking(move || flash_blocking(&task_app, &port, &hex_path, &image))
         .await
         .map_err(|e| MrtError::Comm(format!("Thread upload MRT gagal: {}", e)))?;
 
+    // Pembatalan tidak menampilkan dialog error; kegagalan lain ya.
     if let Err(err) = &result {
-        match err {
-            MrtError::Cancelled => {}
-            other => emit_stage(app, "error", 0, 0, &other.to_string()),
+        if !matches!(err, MrtError::Cancelled) {
+            emit_stage(&app_handle, "error", 0, 0, &err.to_string());
         }
     }
     result
@@ -412,7 +606,7 @@ pub async fn flash_hex(app: &AppHandle, port: &str, hex_path: &Path) -> Result<M
 
 #[cfg(test)]
 mod tests {
-    use super::parse_intel_hex;
+    use super::{build_xmodem_packet, parse_intel_hex, parse_mrtx_hex_concat, xmodem_crc};
 
     #[test]
     fn parse_simple_hex() {
@@ -424,5 +618,26 @@ mod tests {
     #[test]
     fn reject_bad_checksum() {
         assert!(parse_intel_hex(":020000000C945F\n:00000001FF\n").is_err());
+    }
+
+    #[test]
+    fn mrtx_hex_concatenates_record_data() {
+        let hex = ":020000000C945E\n:0400040001020304EE\n:00000001FF\n";
+        assert_eq!(
+            parse_mrtx_hex_concat(hex).unwrap(),
+            vec![0x0C, 0x94, 1, 2, 3, 4]
+        );
+    }
+
+    #[test]
+    fn xmodem_crc_empty_is_zero() {
+        assert_eq!(xmodem_crc(&[]), 0);
+    }
+
+    #[test]
+    fn xmodem_packet_layout() {
+        let packet = build_xmodem_packet(2, &[0u8; 128]);
+        assert_eq!(packet.len(), 133);
+        assert_eq!(&packet[..3], &[0x01, 2, 253]);
     }
 }

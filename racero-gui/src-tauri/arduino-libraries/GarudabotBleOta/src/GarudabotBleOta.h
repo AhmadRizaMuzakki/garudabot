@@ -11,6 +11,8 @@
 // Advertising: service UUID di paket ADV (agar scanner Windows/BLE native ketemu),
 // nama di scan response (dan ikut di ADV jika nama ≤ 8 karakter).
 // Protokol harus cocok dengan racero-gui/src/lib/ble/protocol.js
+//
+// Requires ESP32 Arduino core 4.x (BLE.h API). Core 3.x BLEDevice.h no longer used.
 
 namespace GarudabotBleOta {
     // Default jika begin() dipanggil tanpa argumen.

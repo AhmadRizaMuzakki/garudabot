@@ -29,6 +29,11 @@ const ArgumentType = {
     SLIDER: 'slider',
 
     /**
+     * Numeric value with range slider (0…20), e.g. MRT X DC motor speed
+     */
+    SLIDER_MRTX: 'sliderMrtx',
+
+    /**
      * String value with text field
      */
     STRING: 'string',
