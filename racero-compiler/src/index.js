@@ -5,6 +5,7 @@ import { methods as displayMethods, handlers as displayHandlers } from "./displa
 import { methods as mrtMethods, handlers as mrtHandlers } from "./mrt-pins/index.js";
 import { methods as mazeMethods, handlers as mazeHandlers, setupEntryOpcodes as mazeSetupHats } from "./maze-solving/index.js";
 import { methods as esp32Methods, handlers as esp32Handlers, setupEntryOpcodes as esp32SetupHats } from "./esp32/index.js";
+import { methods as ottoMethods, handlers as ottoHandlers } from "./otto/index.js";
 import { convertArduinoToPython } from "./python.js";
 
 const handlerGroups = [
@@ -14,6 +15,7 @@ const handlerGroups = [
     mrtHandlers,
     mazeHandlers,
     esp32Handlers,
+    ottoHandlers,
 ];
 
 const setupEntryOpcodes = new Set([
@@ -339,6 +341,7 @@ Object.assign(
     mrtMethods,
     mazeMethods,
     esp32Methods,
+    ottoMethods,
 );
 
 export function generateCode(vm) {
